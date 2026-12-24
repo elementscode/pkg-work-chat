@@ -351,6 +351,41 @@ test("unread", () => {
     equal(chatUsers(subject(), [BEN.id, "nobody", STRANGER]).map((person) => person.name), ["Ben Ortiz"]);
   });
 
+  test("chatUsers names only the people its subject shows, and leaves any other id out", () => {
+    const mine = subject();
+    const theirs = subject();
+
+    setUp({
+      authorize: (action, about) => about === null || about.id === mine.id,
+      mentionable: () => [ADA],
+    });
+
+    // Ben wrote on Ada's subject. Cam wrote on the other one only, and the
+    // stranger appears on no subject.
+    recordMessage({ subject: mine, userId: BEN.id, body: "Ben, on Ada's deal." });
+    recordMessage({ subject: theirs, userId: CAM.id, body: "Cam, on the other deal." });
+
+    equal(chatUsers(mine, [BEN.id, CAM.id, STRANGER]).map((person) => person.name), ["Ben Ortiz"]);
+    equal(chatUsers(mine, [CAM.id]), []);
+    equal(chatUsers(mine, [ADA.id]).map((person) => person.name), ["Ada Park"]);
+    refuses(() => chatUsers(theirs, [CAM.id]), ForbiddenError);
+
+    // A person viewing the subject, or mentioned on it, is one it shows.
+    writeViewer(`viewer-${mine.id}`, mine, CAM.id, "1 second");
+
+    equal(chatUsers(mine, [CAM.id]).map((person) => person.name), ["Cam Reyes"]);
+
+    db.query`
+      delete from workChat.viewers
+      where subjectId = ${mine.id}
+    `;
+
+    equal(chatUsers(mine, [CAM.id]), []);
+    recordMessage({ subject: mine, userId: BEN.id, body: `Ask ${mentionToken(CAM.id)}.` });
+
+    equal(chatUsers(mine, [CAM.id]).map((person) => person.name), ["Cam Reyes"]);
+  });
+
   test("listUnread lists a person's unread conversations, the one written in last first", () => {
     setUp();
 
