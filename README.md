@@ -7,9 +7,11 @@ page. A message one person sends appears at once for everyone who has that
 record open. The package also gives each person their unread counts and an
 inbox of the conversations they have not read.
 
-The package imports no other catalog package. It sends no email and no push
-notification, has no direct messages between people without a record, no
-file attachments, and no video or voice.
+Its page: https://elements.dev/packages/@elements/work-chat
+
+Every conversation is about a record, and a message is text with mentions.
+The app's `onMention` hook tells a mentioned person, for example with an
+email sent through `@elements/email`.
 
 ## Integration
 
