@@ -1,0 +1,47 @@
+{
+  name: "@elements/work-chat",
+  description: "A live conversation on any record of an app, such as a deal, an invoice or a task: messages that appear for everyone at once, mentions, who is viewing now, and unread counts.",
+  keywords: ["chat", "comments", "discussion", "messages", "mentions", "team chat", "notes on a record", "unread", "presence", "realtime"],
+  version: "0.1.0",
+
+  package: {
+    peerDependencies: {
+      "@elements/app": ">=0.34.0",
+      "@elements/ui": ">=0.30.0",
+    },
+
+    local: ["@elements/*"],
+  },
+
+  resolve: {
+    imports: {
+      "#config": "./config.jsoc",
+      "#os": {
+        browser: "./src/empty.browser.ts",
+        default: "os",
+      },
+    },
+
+    exports: {
+      ".": "./src/index.ts",
+      "./models": {
+        browser: "./src/models.ts",
+        default: "./src/models.ts",
+      },
+      "./templates/*": "./src/templates/*/index.ehtml",
+      "./pages/*": "./src/pages/*/index.ts",
+      "./pages/*/template": "./src/pages/*/template.ehtml",
+    },
+  },
+
+  database: {
+    name: "workchat",
+    host: env("DB_HOST", "127.0.0.1"),
+    port: env("DB_PORT", 5433),
+    user: env("DB_USER", "postgres"),
+    password: env("DB_PASSWORD", ""),
+    default: env("DB_DEFAULT", ""),
+    ssl: env("DB_SSL", ""),
+    sslRootCert: env("DB_SSL_ROOT_CERT", ""),
+  },
+}
