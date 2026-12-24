@@ -37,7 +37,7 @@ function mentionLabel(row: InboxRow): string {
       <Icon slot="icon" name="inbox" />
     </Empty>
 
-    <ItemGroup e:else label="Unread conversations" class="work-chat-inbox-list">
+    <ItemGroup e:else gap label="Unread conversations" class="work-chat-inbox-list">
       <ItemLink
         e:for={row of data.rows}
         e:key={(row: InboxRow) => `${row.kind}-${row.id}`}

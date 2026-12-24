@@ -18,16 +18,13 @@ import {
   timeLabel,
   userName,
 } from "../../models";
-import { chatUsers, markRead, sendTyping, watchSubject } from "../../rpc";
+import { chatUsers, markRead, sendTyping } from "../../rpc";
 
 /* How often a person who is typing is reported, and how long they are
    shown as typing after the last report. */
 const TYPING_EVERY = 2000;
 
 const TYPING_SHOWN = 4000;
-
-/* How long a hidden tab is still listed as viewing. */
-const AWAY_AFTER = 60_000;
 
 /* How long after a message comes into view the conversation is marked read. */
 const READ_AFTER = 400;
@@ -82,13 +79,10 @@ export interface ChatUi {
 
 /* What is running for one chat on the page and is never drawn. */
 interface Running {
-  signals: Listener<ChatSignal> | null;
   typedAt: number;
   typerTimers: Map<string, number>;
   readTimer: number;
   readDue: boolean;
-  awayTimer: number;
-  away: boolean;
   asked: Set<string>;
   onVisibility: () => unknown;
 
@@ -135,7 +129,10 @@ export function createUi(data: ChatData): ChatUi {
     sending: false,
     error: "",
     atBottom: true,
-    seenAt: newest(data.messages),
+
+    // startChat sets it. Reading the live rows here would make the state
+    // depend on them, and the state is made once.
+    seenAt: Number.MAX_SAFE_INTEGER,
     editingId: "",
     editDraft: "",
     editPicked: [],
@@ -240,12 +237,7 @@ function onSignal(data: ChatData, ui: ChatUi, signal: ChatSignal): void {
 }
 
 function listen(data: ChatData, ui: ChatUi, signals: Listener<ChatSignal>): void {
-  const run = running.get(keyOf(data));
-
-  if (run) {
-    run.signals = signals;
-    signals.on("notify", (signal) => onSignal(data, ui, signal));
-  }
+  signals.on("notify", (signal) => onSignal(data, ui, signal));
 }
 
 /* Marks the conversation read a moment after a message came into view,
@@ -274,41 +266,11 @@ function readSoon(data: ChatData, ui: ChatUi): void {
   }, READ_AFTER);
 }
 
-/* A hidden tab stops being listed as viewing after a minute. A tab that is
-   shown again is listed again, and reads what arrived. */
+/* A tab that is shown again reads what arrived while it was hidden. */
 function onVisibility(data: ChatData, ui: ChatUi): void {
-  const run = running.get(keyOf(data));
-
-  if (!run) {
-    return;
+  if (document.visibilityState === "visible") {
+    readSoon(data, ui);
   }
-
-  window.clearTimeout(run.awayTimer);
-
-  if (document.visibilityState !== "visible") {
-    run.awayTimer = window.setTimeout(() => {
-      run.away = true;
-      run.signals?.stop();
-      run.signals = null;
-    }, AWAY_AFTER);
-
-    return;
-  }
-
-  if (run.away) {
-    run.away = false;
-
-    try {
-      const watch = watchSubject(data.subject);
-
-      listen(data, ui, watch.signals);
-      ui.present = [data.me, ...watch.present.filter((id) => id !== data.me)];
-    } catch {
-      // The list of who is viewing stays as it was until the page is read again.
-    }
-  }
-
-  readSoon(data, ui);
 }
 
 /** Starts the chat when its element is on the page. */
@@ -320,19 +282,17 @@ export function startChat(data: ChatData, ui: ChatUi): void {
   }
 
   const run: Running = {
-    signals: null,
     typedAt: 0,
     typerTimers: new Map(),
     readTimer: 0,
     readDue: data.unreadSince !== null,
-    awayTimer: 0,
-    away: false,
     asked: new Set(),
     onVisibility: () => onVisibility(data, ui),
     openedAt: newest(data.messages),
   };
 
   running.set(key, run);
+  ui.seenAt = run.openedAt;
   listen(data, ui, data.signals);
   document.addEventListener("visibilitychange", run.onVisibility);
   readSoon(data, ui);
@@ -349,7 +309,6 @@ export function stopChat(data: ChatData): void {
 
   document.removeEventListener("visibilitychange", run.onVisibility);
   window.clearTimeout(run.readTimer);
-  window.clearTimeout(run.awayTimer);
 
   for (const timer of run.typerTimers.values()) {
     window.clearTimeout(timer);
@@ -468,6 +427,7 @@ export function onDraftInput(data: ChatData, ui: ChatUi, e: Event): void {
   const run = running.get(keyOf(data));
 
   ui.draft = el.value;
+  ui.error = "";
   trackMention(data, ui, el);
 
   if (!run || el.value.trim() === "" || Date.now() - run.typedAt < TYPING_EVERY) {
@@ -663,15 +623,19 @@ export function deleteTitle(data: ChatData, ui: ChatUi): string {
   return `Delete ${whose} message from ${timeLabel(message.createdAt)}?`;
 }
 
-/** Deletes the message the dialog asked about, and returns to the composer. */
-export function confirmDelete(data: ChatData, ui: ChatUi): void {
+/* Deletes the message the dialog asked about. The dialog closes when the
+   server has answered, and the focus returns to the composer. A refusal is
+   shown under the composer. */
+export function confirmDelete(e: MouseEvent, data: ChatData, ui: ChatUi): void {
   const message = ui.deleting;
 
-  ui.deleteOpen = false;
+  e.preventDefault();
 
-  if (message === null) {
+  if (message === null || ui.saving) {
     return;
   }
+
+  ui.saving = true;
 
   try {
     data.messages.update({ ...message, body: "", deletedAt: new Date() });
@@ -679,8 +643,8 @@ export function confirmDelete(data: ChatData, ui: ChatUi): void {
     ui.error = said(err);
   }
 
-  ui.deleting = null;
-  focusComposer(data);
+  ui.saving = false;
+  ui.deleteOpen = false;
 }
 
 /* Reads the page of messages before the oldest shown, and keeps the
@@ -709,7 +673,17 @@ export async function loadOlder(data: ChatData, ui: ChatUi, e: Event): Promise<v
   ui.loadingOlder = false;
 }
 
-/** Takes the reader to the newest message. */
-export function toNewest(ui: ChatUi): void {
+/* Takes the reader to the newest message. The control that was pressed is
+   put away, so the focus moves to the composer, or to the list of messages
+   for a person who cannot write. */
+export function toNewest(data: ChatData, ui: ChatUi, e: Event): void {
+  const list = (e.target as HTMLElement).closest(".work-chat")?.querySelector<HTMLElement>(".message-list-viewport");
+
   ui.atBottom = true;
+
+  if (composer(data)) {
+    focusComposer(data);
+  } else {
+    list?.focus({ preventScroll: true });
+  }
 }

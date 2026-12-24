@@ -237,7 +237,7 @@ function viewingLabel(count: number): string {
         class="work-chat-jump"
         inert={ui.atBottom}
         aria-label={newCount(data.messages, ui.seenAt, data.me) > 0 ? undefined : "Go to the newest message"}
-        onclick={() => toNewest(ui)}
+        onclick={(e: MouseEvent) => toNewest(data, ui, e)}
       >
         <span e:if={newCount(data.messages, ui.seenAt, data.me) > 0}>{newMessagesLabel(newCount(data.messages, ui.seenAt, data.me))}</span>
         <Icon name="arrow-down" />
@@ -275,7 +275,7 @@ function viewingLabel(count: number): string {
           rows={1}
           maxRows={6}
           resize="none"
-          placeholder="Write a message"
+          placeholder={data.mentionable.length > 1 ? "Write a message, @ to mention" : "Write a message"}
           aria-label="Message"
           aria-describedby={`${composerId(data)}-hint`}
           aria-controls={ui.menuOpen ? menuId(data) : undefined}
@@ -295,14 +295,15 @@ function viewingLabel(count: number): string {
 
       <p e:else class="work-chat-closed">You can read this conversation. You cannot write in it.</p>
 
+      <p class="work-chat-error" role="alert" data-shown={ui.error !== "" ? "" : undefined}>{ui.error}</p>
+
       <div class="work-chat-status">
-        <p e:if={ui.error !== ""} class="work-chat-error" role="alert">{ui.error}</p>
-        <p e:elseif={ui.typers.length > 0} class="work-chat-typing">{typingLabel(typingNames(ui))}</p>
+        <p e:if={ui.typers.length > 0} class="work-chat-typing">{typingLabel(typingNames(ui))}</p>
         <p
           e:elseif={ui.draft.length > MESSAGE_LIMIT - 200}
           class="work-chat-typing"
         >{ui.draft.length} of {MESSAGE_LIMIT} characters</p>
-        <p e:else id={`${composerId(data)}-hint`} class="work-chat-hint">Enter sends. Shift+Enter starts a new line. @ mentions a person.</p>
+        <p e:else id={`${composerId(data)}-hint`} class="work-chat-hint">Enter sends. Shift+Enter adds a line.</p>
       </div>
     </footer>
 
@@ -311,10 +312,15 @@ function viewingLabel(count: number): string {
       title={deleteTitle(data, ui)}
       description="The message is removed for everyone, and a line stays in its place that says a message was deleted."
       size="sm"
+      finalFocus={`#${composerId(data)}`}
     >
       <AlertDialogFooter>
         <AlertDialogCancel>Cancel</AlertDialogCancel>
-        <AlertDialogAction variant="danger" onclick={() => confirmDelete(data, ui)}>Delete</AlertDialogAction>
+        <AlertDialogAction
+          variant="danger"
+          loading={ui.saving}
+          onclick={(e: MouseEvent) => confirmDelete(e, data, ui)}
+        >Delete</AlertDialogAction>
       </AlertDialogFooter>
     </AlertDialog>
   </section>

@@ -1,8 +1,7 @@
-import type { Listener } from "@elements/app";
 import { authorize, currentUser, usersOf } from "./configure";
 import { checkedSubject } from "./messages";
-import { ChatSignal, ChatUser, Subject, WorkChatAction, isId } from "./models";
-import { announceTyping, listenToSubject, presentIds } from "./presence";
+import { ChatUser, Subject, WorkChatAction, isId } from "./models";
+import { announceTyping } from "./presence";
 import { recordRead } from "./unread";
 
 /* The most people one call names. */
@@ -42,27 +41,4 @@ export function chatUsers(subject: Subject, ids: string[]): ChatUser[] {
   authorize(WorkChatAction.Read, checkedSubject(subject));
 
   return usersOf(ids.filter(isId).slice(0, USERS_A_CALL));
-}
-
-/** Who is viewing a subject, and the listener that says when that changes. */
-export interface Watch {
-  signals: Listener<ChatSignal>;
-  present: string[];
-}
-
-/**
- * A new listener for a page of the subject whose first one was stopped. The
- * chat stops its listener when its tab has been hidden for a minute, so the
- * person is no longer listed as viewing, and calls this when the tab is
- * shown again.
- *
- * @rpc
- */
-export function watchSubject(subject: Subject): Watch {
-  authorize(WorkChatAction.Read, checkedSubject(subject));
-
-  const checked = checkedSubject(subject);
-  const signals = listenToSubject(checked, currentUser());
-
-  return { signals, present: presentIds(checked) };
 }
