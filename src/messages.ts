@@ -6,6 +6,7 @@ import {
   mentionableOf,
   reportMention,
   reportMessage,
+  seersOf,
   usersOf,
 } from "./configure";
 import {
@@ -132,6 +133,20 @@ function ensureFollowers(subject: Subject, userIds: string[]): void {
   `;
 }
 
+/* Ends the following of everyone who follows the subject and is not among
+   the people who can see it. It runs before a message is counted, so a
+   person the app removed from a record gets no count for a message written
+   after that, and the open pages of that person are sent the row's removal. */
+function endFollowing(subject: Subject, seers: string[]): void {
+  db.query`
+    delete from workChat.followers
+    where
+      subjectKind = ${subject.kind}
+      and subjectId = ${subject.id}
+      and not (userId = any(${seers}::uuid[]))
+  `;
+}
+
 /* Writes a mention row for each person, and tells the app's onMention hook. */
 function addMentions(message: ChatMessage, userIds: string[], people: ChatUser[]): void {
   if (userIds.length === 0) {
@@ -178,9 +193,15 @@ function mentionedOthers(body: string, authorId: string): string[] {
    mentions are read from. */
 function storeMessage(input: NewMessage, people: ChatUser[]): ChatMessage {
   const mentioned = mentionedOthers(input.body, input.userId);
+  const seers = seersOf(input.subject);
 
   return db.tx(() => {
     lockSubject(input.subject);
+
+    if (seers !== null) {
+      endFollowing(input.subject, [...seers, input.userId, ...mentioned]);
+    }
+
     ensureFollowers(input.subject, [input.userId, ...mentioned]);
 
     const message = db.query<ChatMessage>`

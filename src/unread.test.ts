@@ -1,11 +1,11 @@
-import { ForbiddenError, ValidationError, test, equal, db } from "@elements/app";
+import { ForbiddenError, ValidationError, test, assert, equal, db } from "@elements/app";
 import { openChat } from "./chat";
 import { listUnread } from "./inbox";
 import { deleteConversation, recordMessage } from "./messages";
 import { Follower, mentionToken } from "./models";
 import { join, leave, presentIds, clearViewers } from "./presence";
 import { chatUsers, keepViewing, markRead } from "./rpc";
-import { follow, recordRead, unfollow, unreadCounts, unreadTotal, watchUnread } from "./unread";
+import { follow, followers, recordRead, unfollow, unreadCounts, unreadTotal, watchUnread } from "./unread";
 import {
   ADA,
   BEN,
@@ -22,6 +22,9 @@ import {
   viewerRows,
   writeViewer,
 } from "./test-data";
+
+/* The person the users hook does not name, as one who can see a subject. */
+const DEE = { id: STRANGER, name: "Dee Okafor", photo: null };
 
 /* What the triggers hold a person's counts to: the messages other people
    wrote since the person last read, and the mentions of the person since. */
@@ -215,7 +218,7 @@ test("unread", () => {
   });
 
   test("unreadTotal sums a person's subjects", () => {
-    setUp();
+    setUp({ mentionable: () => [ADA, DEE] });
 
     const before = unreadTotal(STRANGER);
     const first = subject();
@@ -264,6 +267,69 @@ test("unread", () => {
     const rows = watchUnread().filter((row) => row.subjectId === unread.id || row.subjectId === read.id);
 
     equal(rows.map((row) => [row.userId, row.subjectId, row.unread]), [[BEN.id, unread.id, 1]]);
+  });
+
+  test("a person the app removes from a subject mid-session is sent no more of its unread counts", () => {
+    const deal = subject();
+    const other = subject();
+    let members = [ADA, BEN, CAM];
+    let me = ADA.id;
+
+    // An app that decides by the record: the members of the deal read it,
+    // and they are the people its mentionable hook returns for it. Everyone
+    // reads the other record.
+    const hooks = {
+      mentionable: (about: { id: string }) => (about.id === deal.id ? members : [ADA, BEN, CAM]),
+      authorize: (action: unknown, about: { id: string } | null) => {
+        return about === null || about.id !== deal.id || members.some((member) => member.id === me);
+      },
+    };
+
+    setUp({ ...hooks, currentUserId: () => me });
+
+    follow(deal, BEN.id);
+    follow(deal, CAM.id);
+    follow(other, BEN.id);
+    send(deal, "Before.");
+    send(other, "Elsewhere.");
+
+    // Ben's page opens its view of his counts.
+    me = BEN.id;
+
+    const view = watchUnread();
+    const sentTo = () => db.query<Follower>(followers.config.select!({ userId: BEN.id })).all().map((row) => row.subjectId);
+
+    equal(view.filter((row) => row.subjectId === deal.id).map((row) => row.unread), [1]);
+
+    // The app takes Ben off the record while his page is open, and Ada writes again.
+    members = [ADA, CAM];
+    me = ADA.id;
+    send(deal, "After Ben was removed.");
+
+    equal(counts(deal, BEN), null, "his count of the subject is gone, so the message was not counted for him");
+    equal(counts(deal, CAM), { unread: 2, unreadMentions: 0 }, "a member's count goes on");
+    assert(!sentTo().includes(deal.id), "the select that reads each row sent to his view returns none of the subject");
+    assert(sentTo().includes(other.id), "and still returns his other subject");
+
+    // A message stored by the app's own code is the same.
+    follow(deal, BEN.id);
+    recordMessage({ subject: deal, userId: CAM.id, body: "From a job." });
+    equal(counts(deal, BEN), null);
+
+    // With no mentionable hook the package does not know who can see the
+    // subject, so the count stays until his next page asks about it.
+    setUp({ authorize: hooks.authorize, mentionable: undefined, currentUserId: () => me });
+    follow(deal, BEN.id);
+    send(deal, "Counted.");
+    equal(counts(deal, BEN), { unread: 1, unreadMentions: 0 });
+
+    me = BEN.id;
+
+    const next = watchUnread();
+
+    equal(next.filter((row) => row.subjectId === deal.id), [], "the page that asks is given no row of it");
+    equal(counts(deal, BEN), null, "and he follows it no more");
+    assert(next.some((row) => row.subjectId === other.id), "his other subject is still counted");
   });
 
   test("nothing is written through a view of unread rows", () => {
@@ -387,7 +453,7 @@ test("unread", () => {
   });
 
   test("listUnread lists a person's unread conversations, the one written in last first", () => {
-    setUp();
+    setUp({ mentionable: () => [ADA, DEE] });
 
     const first = subject();
     const second = subject();

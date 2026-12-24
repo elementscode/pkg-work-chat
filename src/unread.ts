@@ -1,5 +1,5 @@
 import { ForbiddenError, LiveTable, LiveView, ValidationError, db, sql } from "@elements/app";
-import { authorize, currentUser } from "./configure";
+import { allowed, authorize, currentUser } from "./configure";
 import { checkedSubject, lockSubject } from "./messages";
 import { Follower, Subject, UnreadCount, WorkChatAction, isId, isSubject } from "./models";
 
@@ -56,14 +56,34 @@ export let followers: LiveTable<Follower> = new LiveTable<Follower>({
  * The current user's unread counts as live rows, for `<UnreadBadge>`: one
  * row for each subject with something unread. One view serves every badge
  * of a page. The app's authorize hook is asked for the Read action with a
- * null subject.
+ * null subject, and then once for each subject with something unread. A
+ * subject the person may no longer read is unfollowed, so the view holds
+ * no row of it and is sent none later.
  *
  * @server
  */
 export function watchUnread(): LiveView<Follower> {
   authorize(WorkChatAction.Read, null);
 
-  return followers.view({ userId: currentUser() });
+  const me = currentUser();
+
+  const unread = db.query<Subject>`
+    select
+      subjectKind as kind,
+      subjectId as id
+    from workChat.followers
+    where
+      userId = ${me}
+      and (unread > 0 or unreadMentions > 0)
+  `.all();
+
+  for (const subject of unread) {
+    if (!allowed(WorkChatAction.Read, subject)) {
+      unfollow(subject, me);
+    }
+  }
+
+  return followers.view({ userId: me });
 }
 
 /* The id of a person, in lower case, or a ValidationError. */
