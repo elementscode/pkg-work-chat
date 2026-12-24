@@ -185,16 +185,16 @@ Each function is exported from `@elements/work-chat`. A subject is
 `{ kind, id }`: `kind` is lower case letters, digits and dashes, and `id` is
 a UUID. An id of a person is a UUID.
 
-| Function | What it does |
-|---|---|
-| `openChat(subject): ChatData` | Asks `authorize` for `Read` on the subject, then returns what `<Chat>` draws: the newest 50 messages as live rows, a listener for who is viewing and typing, and the people it names. |
-| `watchUnread(): LiveView<Follower>` | Asks `authorize` for `Read` with a null subject, then returns the current user's follower rows that have an unread message or an unread mention, as live rows for `<UnreadBadge>`. |
-| `unreadCounts(userId, subjects): UnreadCount[]` | `{ kind, id, unread, unreadMentions }` for each subject, in one query. No hook is called. |
-| `unreadTotal(userId): { unread, unreadMentions }` | The same over every subject the person follows. |
-| `recordMessage({ subject, userId, body, createdAt? }): ChatMessage` | Stores a message as a person with no access check, for the app's own code, a job or a seed. Open pages of the subject receive it. |
-| `follow(subject, userId)`, `unfollow(subject, userId)` | Starts and ends a person's unread count on a subject. A person also follows a subject by writing in it or by being mentioned. |
-| `deleteConversation(subject)` | Deletes the subject's messages, mentions, followers and viewers. The app calls it when it deletes the record. |
-| `clearViewers()` | Deletes the "viewing now" rows this app machine wrote, for a script or a test. |
+| Function | What it does | Access |
+|---|---|---|
+| `openChat(subject): ChatData` | Asks `authorize` for `Read` on the subject, then returns what `<Chat>` draws: the newest 50 messages as live rows, a listener for who is viewing and typing, and the people it names. | checks access itself |
+| `watchUnread(): LiveView<Follower>` | Asks `authorize` for `Read` with a null subject, then returns the current user's follower rows that have an unread message or an unread mention, as live rows for `<UnreadBadge>`. | checks access itself |
+| `unreadCounts(userId, subjects): UnreadCount[]` | `{ kind, id, unread, unreadMentions }` for each subject, in one query. | the caller authorizes |
+| `unreadTotal(userId): { unread, unreadMentions }` | The same over every subject the person follows. | the caller authorizes |
+| `recordMessage({ subject, userId, body, createdAt? }): ChatMessage` | Stores a message as a person, for the app's own code, a job or a seed. Open pages of the subject receive it. | the caller authorizes |
+| `follow(subject, userId)`, `unfollow(subject, userId)` | Starts and ends a person's unread count on a subject. A person also follows a subject by writing in it or by being mentioned. | the caller authorizes |
+| `deleteConversation(subject)` | Deletes the subject's messages, mentions, followers and viewers. The app calls it when it deletes the record. | the caller authorizes |
+| `clearViewers()` | Deletes the "viewing now" rows this app machine wrote, for a script or a test. | the caller authorizes |
 
 `@elements/work-chat/models` exports the types and the functions that also
 run in the browser: `bodyParts`, `plainText`, `mentionToken`, `mentionedIds`,
