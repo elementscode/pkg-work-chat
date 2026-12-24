@@ -1,4 +1,5 @@
 import { AuthError, ForbiddenError, test, assert, equal, db } from "@elements/app";
+import { readFileSync, readdirSync } from "#fs";
 import { openChat } from "./chat";
 import { configure } from "./configure";
 import { recordMessage } from "./messages";
@@ -95,7 +96,97 @@ async function refusesOnly(refused: WorkChatAction): Promise<void> {
   }
 }
 
+/* The names of the `@rpc` functions in the package's source and of its page
+   folders, read from the files, so a function added later and left out of
+   guarded() fails the test that compares the two. */
+function browserReachable(): string[] {
+  const src = `${process.cwd()}/src`;
+  const names: string[] = [];
+
+  for (const file of readdirSync(src)) {
+    if (!file.endsWith(".ts") || file.endsWith(".test.ts")) {
+      continue;
+    }
+
+    const text = readFileSync(`${src}/${file}`, "utf8");
+
+    for (const found of text.matchAll(/@rpc\b[^/]*\*\/\s*export (?:async )?function (\w+)/g)) {
+      names.push(found[1]);
+    }
+  }
+
+  for (const folder of readdirSync(`${src}/pages`)) {
+    names.push(`${folder} load`);
+  }
+
+  return names.sort();
+}
+
 test("authorize", () => {
+  test("guarded() names every @rpc function, every page, and each write of the live messages", () => {
+    setUp();
+
+    const named = Object.values(guarded(rows())).flatMap((calls) => Object.keys(calls)).sort();
+
+    equal(named, [
+      ...browserReachable(),
+      "delete another person's message",
+      "delete one's own message",
+      "edit a message",
+      "openChat",
+      "send a message",
+      "watchUnread",
+    ].sort());
+  });
+
+  test("signed out, every function refuses before the hook is asked and writes nothing", () => {
+    setUp();
+
+    const made = rows();
+    const before = held(made.deal);
+    const view = viewOf(made.deal);
+    let asked = 0;
+
+    const ask = () => {
+      asked += 1;
+
+      return true;
+    };
+
+    const nobodies: unknown[] = [null, undefined, "", 0, false];
+
+    for (const nobody of nobodies) {
+      configure({}, { currentUserId: (() => nobody) as never, authorize: ask, mentionable: () => [ADA, BEN] });
+
+      const calls: Calls = {
+        "a message deleted through the view": () => view.delete(made.adas),
+        "a message sent as a person the browser names": () => view.insert({ body: "As Ben.", userId: BEN.id }),
+      };
+
+      for (const group of Object.values(guarded(made))) {
+        Object.assign(calls, group);
+      }
+
+      // The views were opened while Ada was signed in, as a page's are.
+      calls["send a message"] = () => view.insert({ body: "New." });
+      calls["edit a message"] = () => view.update({ ...made.adas, body: "Changed." });
+      calls["delete one's own message"] = () => view.update(deleted(made.adas));
+      calls["delete another person's message"] = () => view.update(deleted(made.bens));
+
+      for (const [name, call] of Object.entries(calls)) {
+        const err = refuses(call, ForbiddenError);
+
+        equal(err.message, new ForbiddenError().message, `${name} for ${String(nobody)}`);
+      }
+    }
+
+    configure({}, { authorize: ask });
+    refuses(() => openChat(made.deal), ForbiddenError);
+
+    equal(asked, 0, "the hook is not asked about nobody");
+    equal(held(made.deal), before, "nothing was written");
+  });
+
   test("a hook that refuses Read refuses opening, reading and the inbox, and nothing else", async () => {
     await refusesOnly(WorkChatAction.Read);
   });

@@ -12,11 +12,12 @@ export interface WorkChatOptions {}
  */
 export interface WorkChatHooks {
   /**
-   * Decides whether the current session may take an action on a subject.
+   * Decides whether the signed-in user may take an action on a subject.
    * It returns true to allow it. Any other answer refuses: false, nothing,
-   * or no `authorize` passed. It may also throw to refuse, such as an
-   * AuthError that sends a signed-out person to sign in, and that error is
-   * thrown on unchanged. The subject is null when the inbox is opened and
+   * or no `authorize` passed. It may also throw to refuse, and that error is
+   * thrown on unchanged. With nobody signed in, which is a `currentUserId`
+   * that answers null or is not passed, the package refuses with a
+   * ForbiddenError and does not call it. The subject is null when the inbox is opened and
    * when a person's own unread rows are read, which name no one record.
    */
   authorize?: (action: WorkChatAction, subject: Subject | null) => boolean | Promise<boolean>;
@@ -32,7 +33,10 @@ export interface WorkChatHooks {
 
   /**
    * The people who can see a subject. Typing @ offers them, and a message
-   * can mention only them. With no hook the chat offers nobody.
+   * can mention only them. When a message is stored, a follower of the
+   * subject who is not among them stops following it, so a person the app
+   * removed from a record receives no more of its unread counts. With no
+   * hook the chat offers nobody and no follower is removed.
    */
   mentionable?: (subject: Subject) => ChatUser[] | Promise<ChatUser[]>;
 
@@ -85,7 +89,16 @@ export function authorize(action: WorkChatAction, subject: Subject | null = null
 
 /** @server */
 export async function authorizeAsync(action: WorkChatAction, subject: Subject | null = null): Promise<void> {
-  if (!hooks.authorize || (await hooks.authorize(action, subject)) !== true) {
+  if (!hooks.authorize) {
+    throw new ForbiddenError();
+  }
+
+  // Nobody is signed in. The package has no public action, so
+  // currentUserAsync refuses here and the hook is never asked to decide for
+  // nobody.
+  await currentUserAsync();
+
+  if ((await hooks.authorize(action, subject)) !== true) {
     throw new ForbiddenError();
   }
 }
@@ -176,6 +189,23 @@ export function mentionableOf(subject: Subject): ChatUser[] {
 /** @server */
 export async function mentionableOfAsync(subject: Subject): Promise<ChatUser[]> {
   return hooks.mentionable ? (await hooks.mentionable(subject)).map(person) : [];
+}
+
+/**
+ * The ids of the people who can see the subject, from the app's
+ * `mentionable` hook, or null with no hook: the package then does not know
+ * who can see it.
+ *
+ * @server
+ * @redirect to=seersOfAsync
+ */
+export function seersOf(subject: Subject): string[] | null {
+  throw new Error("@elements/work-chat: seersOf() is called through seersOfAsync().");
+}
+
+/** @server */
+export async function seersOfAsync(subject: Subject): Promise<string[] | null> {
+  return hooks.mentionable ? (await hooks.mentionable(subject)).map((user) => user.id.toLowerCase()) : null;
 }
 
 /**

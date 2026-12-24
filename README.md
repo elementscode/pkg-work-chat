@@ -28,23 +28,43 @@ The package reads no key.
 ### Setup
 
 ```ts setup/packages.ts
+import * as auth from "@elements/auth";
 import * as workChat from "@elements/work-chat";
+import { WorkChatAction } from "@elements/work-chat/models";
+import type { ChatUser } from "@elements/work-chat/models";
 
-const PEOPLE = [
-  { id: "3f2b8c1e-6a4d-4e9b-8c7a-5d1e2f3a4b6c", name: "First Person" },
-  { id: "9a7c5e3b-1d2f-4a6b-8c0d-2e4f6a8b0c1d", name: "Second Person" },
-];
+function people(): ChatUser[] {
+  return auth.listUsers().map((user) => ({ id: user.id, name: user.name || user.email }));
+}
 
 workChat.configure({}, {
-  authorize: () => true,
-  currentUserId: () => PEOPLE[0].id,
-  users: (ids) => PEOPLE.filter((person) => ids.includes(person.id)),
-  mentionable: () => PEOPLE,
+  authorize: (action) => {
+    switch (action) {
+      case WorkChatAction.Read:
+      case WorkChatAction.Post:
+        auth.requireRoles(["staff"]);
+
+        return true;
+
+      case WorkChatAction.Moderate:
+        auth.requireRoles(["owner"]);
+
+        return true;
+
+      default:
+        return false;
+    }
+  },
+  currentUserId: () => auth.currentUser()?.id ?? null,
+  users: (ids) => people().filter((person) => ids.includes(person.id)),
+  mentionable: () => people(),
   subjects: (subjects) => subjects.map((subject) => ({ ...subject, title: `Deal ${subject.id.slice(0, 8)}` })),
 });
 ```
 
-These hooks make the chat work in an app with no users. Each id is a UUID.
+The five hooks read the people and their roles from `@elements/auth`. Every
+function is for a signed-in user: with nobody signed in the package refuses
+with a `ForbiddenError` before it asks `authorize`. Each id is a UUID.
 
 ### Routes
 
@@ -146,24 +166,34 @@ record, for a menu entry.
 
 ### Hooks
 
-With `@elements/auth`, every signed-in person reads and writes every
-conversation:
+With `@elements/auth`, a person with the `staff` role reads and writes the
+conversations of the records they are a member of:
 
 ```ts setup/packages.ts
 import * as auth from "@elements/auth";
 import * as workChat from "@elements/work-chat";
 import { WorkChatAction } from "@elements/work-chat/models";
-import type { ChatUser, Mention, Subject } from "@elements/work-chat/models";
-
-function people(): ChatUser[] {
-  return auth.listUsers().map((user) => ({ id: user.id, name: user.name || user.email }));
-}
+import type { Mention, Subject } from "@elements/work-chat/models";
 
 workChat.configure({}, {
-  authorize: (action: WorkChatAction, subject: Subject | null) => auth.currentUser() !== undefined,
+  authorize: (action: WorkChatAction, subject: Subject | null) => {
+    const user = auth.requireRoles(["staff"]);
+
+    switch (action) {
+      case WorkChatAction.Read:
+      case WorkChatAction.Post:
+        return subject === null || membersOf(subject).some((member) => member.id === user.id);
+
+      case WorkChatAction.Moderate:
+        return user.roles.includes("manager");
+
+      default:
+        return false;
+    }
+  },
   currentUserId: () => auth.currentUser()?.id ?? null,
   users: (ids) => people().filter((person) => ids.includes(person.id)),
-  mentionable: (subject) => people(),
+  mentionable: (subject) => membersOf(subject),
   subjects: (subjects) => subjects.map((subject) => ({ ...subject, title: `${subject.kind} ${subject.id}` })),
   onMention: (mention: Mention) => {
     console.log(`${mention.byUserId} mentioned ${mention.mentionedUserId}: ${mention.text}`);
@@ -171,13 +201,17 @@ workChat.configure({}, {
 });
 ```
 
-An app with records decides by the record. `authorize` returns whether the
-current user may see `subject.id`, `mentionable` returns the people who may
-see it, `subjects` returns each record's name, and `onMention` schedules the
-app's own email job. `authorize` is asked with the subject each time a
-conversation is opened and each time a message is sent, changed or deleted.
-A person the hook refuses is sent no message of that subject. Hooks lists
-every hook.
+An app with records decides by the record. `people` is the function of
+Setup, and `membersOf` is the app's own: the people who may see a record, as
+`ChatUser[]`. `authorize` returns whether the signed-in user is one of them,
+`mentionable` returns them, `subjects` returns each record's name, and
+`onMention` schedules the app's own email job. `authorize` is asked with the
+subject each time a conversation is opened and each time a message is sent,
+changed or deleted. A person the hook refuses is sent no message of that
+subject. A person the app takes off a record stops following it when the
+next message is stored, and `watchUnread` asks `Read` for each subject it
+counts, so that person is sent no more of the record's unread counts. Hooks
+lists every hook.
 
 ## Exports
 
@@ -239,10 +273,10 @@ The package awaits each hook.
 
 | Hook | Type | What the app supplies |
 |---|---|---|
-| `authorize` | `(action: WorkChatAction, subject: Subject \| null) => boolean \| Promise<boolean>` | `true` to allow the action on the subject. Any other answer, and no hook, is a `ForbiddenError`. An error the hook throws is thrown on unchanged. The subject is null for the inbox and for `watchUnread`. |
-| `currentUserId` | `() => string \| null \| Promise<string \| null>` | The signed-in person's id. Null is refused. |
+| `authorize` | `(action: WorkChatAction, subject: Subject \| null) => boolean \| Promise<boolean>` | `true` to allow the action on the subject. Any other answer, and no hook, is a `ForbiddenError`. An error the hook throws is thrown on unchanged. It is asked only about a signed-in user. The subject is null for the inbox and for `watchUnread`, which then asks once for each subject it counts. |
+| `currentUserId` | `() => string \| null \| Promise<string \| null>` | The signed-in person's id. Null is nobody, and every function then throws a `ForbiddenError`. |
 | `users` | `(ids: string[]) => ChatUser[] \| Promise<ChatUser[]>` | `{ id, name, photo? }` for each id. `photo` is the address of a picture. A person left out is shown as "Someone". |
-| `mentionable` | `(subject: Subject) => ChatUser[] \| Promise<ChatUser[]>` | The people who can see the subject. A message can mention only them. |
+| `mentionable` | `(subject: Subject) => ChatUser[] \| Promise<ChatUser[]>` | The people who can see the subject. A message can mention only them, and when a message is stored a follower who is not among them stops following the subject. |
 | `subjects` | `(subjects: Subject[]) => SubjectTitle[] \| Promise<SubjectTitle[]>` | `{ kind, id, title }` for each subject the current user may see. The inbox lists only those. |
 | `onMessage` | `(message: PostedMessage) => void \| Promise<void>` | Called in the transaction that stores a message, with `{ subject, messageId, userId, text, createdAt }`. A throw undoes the message. |
 | `onMention` | `(mention: Mention) => void \| Promise<void>` | Called in the same transaction once for each person a message names, with `{ subject, messageId, mentionedUserId, byUserId, text }`. The app sends its own notification. |
