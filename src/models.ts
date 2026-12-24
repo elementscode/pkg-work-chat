@@ -351,7 +351,7 @@ export function chatLines(
   for (const message of sorted) {
     const startsDay = before === undefined || !sameDay(before.createdAt, message.createdAt);
 
-    const startsNew =
+    const startsNew: boolean =
       !markedNew &&
       lastReadAt !== null &&
       message.userId !== me &&

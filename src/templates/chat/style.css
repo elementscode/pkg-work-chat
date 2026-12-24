@@ -1,0 +1,302 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
+@layer templates {
+  /* The chat is a column of a set height: who is viewing, the messages,
+     which scroll, and the composer. The template sets --work-chat-height
+     from its height attribute. */
+  .work-chat {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+    height: var(--work-chat-height);
+    min-height: 20rem;
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: var(--text-ui);
+  }
+
+  /* Who is viewing. The row keeps the height of an avatar whoever is listed. */
+  .work-chat-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-height: var(--control-height);
+    padding: var(--space-2) var(--space-4);
+    border-bottom: var(--surface-border-width) solid var(--rule);
+  }
+
+  .work-chat-viewing {
+    color: var(--ink-dim);
+    font-size: var(--text-caption);
+  }
+
+  /* The messages take the height the head and the composer leave. */
+  .work-chat-feed {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  /* The first row of the list: the button that reads earlier messages, or
+     the line that says there are none. Both have the height of the button,
+     so the messages under it do not move when one replaces the other. */
+  .work-chat-top {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--control-height-sm);
+  }
+
+  .work-chat-start {
+    color: var(--ink-dim);
+    font-size: var(--text-caption);
+  }
+
+  /* One message with what stands over it: a day and the line that marks
+     what is new. */
+  .work-chat-line {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  /* A message joined to the one above is drawn close under it. The list
+     spaces its rows by --space-6. */
+  .work-chat-line.is-joined {
+    margin-top: calc(var(--space-1) - var(--space-6));
+  }
+
+  .work-chat-line .work-chat-day {
+    margin-block: var(--space-1);
+  }
+
+  /* The line over the first message the reader had not read. */
+  .work-chat-unread {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    color: var(--danger-ink);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-strong);
+  }
+
+  .work-chat-unread::before,
+  .work-chat-unread::after {
+    content: "";
+    flex: 1 1 0;
+    height: var(--surface-border-width);
+    background: var(--danger-edge);
+  }
+
+  /* The text as it was typed: its line breaks are kept and a long word or
+     address wraps. */
+  .work-chat-body {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: var(--leading-body);
+  }
+
+  .work-chat-body a {
+    color: var(--link);
+    text-decoration: underline;
+    text-underline-offset: var(--link-underline-offset);
+  }
+
+  .work-chat-mention {
+    padding: 0 var(--space-1);
+    border-radius: var(--radius-tag);
+    background: var(--bg-muted);
+    font-weight: var(--weight-strong);
+  }
+
+  .work-chat-mention.is-me {
+    background: var(--warning-soft);
+    color: var(--warning-ink);
+  }
+
+  .work-chat-edited {
+    color: var(--ink-dim);
+    font-size: var(--text-caption);
+  }
+
+  .work-chat-deleted {
+    margin: 0;
+    color: var(--ink-dim);
+    font-style: italic;
+  }
+
+  /* Edit and Delete stand at the end of a message's first line, over the
+     text's right margin. They are drawn when the pointer is on the message
+     or the focus is in it, and always where there is no pointer to hover
+     with. They take no room, so showing them moves nothing. */
+  .work-chat-actions {
+    position: absolute;
+    inset-block-end: calc(100% - var(--control-height-sm));
+    inset-inline-end: 0;
+    display: flex;
+    gap: var(--space-1);
+    border: var(--surface-border-width) solid var(--rule);
+    border-radius: var(--radius-control);
+    background: var(--bg-elevated);
+    opacity: 0;
+  }
+
+  .work-chat-line .message-main {
+    position: relative;
+  }
+
+  .work-chat-line:hover .work-chat-actions,
+  .work-chat-line:focus-within .work-chat-actions {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .work-chat-actions {
+      position: static;
+      align-self: flex-end;
+      opacity: 1;
+    }
+  }
+
+  /* The edit of a message, in the message's place. */
+  .work-chat-edit {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    width: 100%;
+  }
+
+  .work-chat-edit-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
+  }
+
+  /* The control that takes a reader who scrolled up to the newest message.
+     It floats over the foot of the list, so showing it moves nothing. With
+     new messages it says how many. */
+  .work-chat-jump {
+    position: absolute;
+    inset-block-end: var(--space-3);
+    inset-inline-start: 50%;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--control-height-sm);
+    padding: 0 var(--space-3);
+    border: var(--surface-border-width) solid var(--rule-strong);
+    border-radius: var(--radius-pill);
+    background: var(--bg-elevated);
+    color: var(--ink);
+    font: inherit;
+    font-size: var(--text-caption);
+    font-weight: var(--weight-strong);
+    white-space: nowrap;
+    cursor: pointer;
+    translate: -50% 0;
+    transition: opacity var(--duration-enter) var(--ease-enter);
+  }
+
+  .work-chat-jump[inert] {
+    opacity: 0;
+    visibility: hidden;
+  }
+
+  .work-chat-jump:hover {
+    background: var(--bg-muted);
+  }
+
+  .work-chat-jump:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  /* The composer, pinned under the messages. */
+  .work-chat-foot {
+    position: relative;
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-3) var(--space-4) var(--space-2);
+    border-top: var(--surface-border-width) solid var(--rule);
+  }
+
+  .work-chat-composer {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--space-2);
+  }
+
+  .work-chat-composer .textarea {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .work-chat-closed {
+    margin: 0;
+    min-height: var(--control-height);
+    color: var(--ink-dim);
+    font-size: var(--text-caption);
+  }
+
+  /* One line under the composer: what a refused send said, who is typing,
+     or how the keys work. The line keeps its height whichever it shows, so
+     the composer never moves. */
+  .work-chat-status {
+    min-height: calc(var(--text-caption) * var(--leading-body));
+    font-size: var(--text-caption);
+    line-height: var(--leading-body);
+  }
+
+  .work-chat-status p {
+    margin: 0;
+    overflow: hidden;
+    color: var(--ink-dim);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .work-chat-status .work-chat-error {
+    color: var(--danger-ink);
+    white-space: normal;
+  }
+
+  /* The people @ offers, over the composer. */
+  .work-chat-menu {
+    position: absolute;
+    inset-block-end: 100%;
+    inset-inline: var(--space-4);
+    z-index: 2;
+    max-width: 20rem;
+    padding: var(--overlay-padding);
+    border: var(--overlay-border-width) solid var(--overlay-border);
+    border-radius: var(--radius-overlay);
+    background: var(--overlay-bg);
+    color: var(--overlay-ink);
+    box-shadow: var(--overlay-shadow);
+  }
+
+  .work-chat-option {
+    display: flex;
+    align-items: center;
+    gap: var(--item-gap);
+    min-height: var(--item-height);
+    padding: var(--space-1) var(--item-padding-x);
+    border-radius: var(--radius-item);
+    cursor: default;
+  }
+
+  .work-chat-option[data-highlighted] {
+    background: var(--item-highlight);
+    color: var(--item-highlight-ink);
+  }
+}

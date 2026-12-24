@@ -1,0 +1,321 @@
+// Chat: the conversation of one record, live.
+//
+//   <Chat data={chat} />                 chat is what openChat({ kind, id }) returned
+//   <Chat data={chat} height="100%" />   fills a side panel that has a height
+//
+// It draws the messages by day, a composer that Enter sends from, who is
+// viewing now and who is typing. A message another person sends appears at
+// once. A reader who scrolled up keeps their place, and a control at the
+// bottom says how many messages are new.
+
+import "./style.css";
+import type { ChatData } from "../../chat";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogFooter } from "@elements/ui/alert-dialog";
+import { Avatar, AvatarGroup, AvatarGroupCount } from "@elements/ui/avatar";
+import { Button } from "@elements/ui/button";
+import { Icon } from "@elements/ui/icon";
+import { Message, MessageContent } from "@elements/ui/message";
+import { MessageList, MessageListEmpty } from "@elements/ui/message-list";
+import { Separator } from "@elements/ui/separator";
+import { Textarea } from "@elements/ui/textarea";
+import {
+  ChatLine,
+  ChatUser,
+  MESSAGE_LIMIT,
+  BodyPart,
+  bodyParts,
+  chatLines,
+  dayLabel,
+  newMessagesLabel,
+  timeLabel,
+  typingLabel,
+  userName,
+} from "../../models";
+import {
+  ChatUi,
+  askDelete,
+  cancelEdit,
+  composerId,
+  confirmDelete,
+  createUi,
+  deleteTitle,
+  loadOlder,
+  menuId,
+  newCount,
+  offered,
+  onBottom,
+  onComposerKey,
+  onDraftInput,
+  onEditKey,
+  onLine,
+  optionId,
+  pickMention,
+  saveEdit,
+  send,
+  startChat,
+  startEdit,
+  stopChat,
+  toNewest,
+} from "./chat";
+
+/* The most people drawn as viewing before the rest become a count. */
+const VIEWERS_SHOWN = 4;
+
+function photoOf(people: ChatUser[], id: string): string {
+  return people.find((person) => person.id === id)?.photo ?? "";
+}
+
+function typingNames(ui: ChatUi): string[] {
+  return ui.typers.map((id) => userName(ui.people, id));
+}
+
+/* The full day and time of a message, shown when the pointer rests on it. */
+function whenTitle(at: Date): string {
+  return `${dayLabel(at)} at ${timeLabel(at)}`;
+}
+
+function viewingLabel(count: number): string {
+  return count === 1 ? "1 person viewing" : `${count} people viewing`;
+}
+
+/**
+ * The conversation of one record. data is what `openChat(subject)`
+ * returned in the app's route. height is the height of the chat, any CSS
+ * length: the messages scroll inside it and the composer stays at its
+ * bottom.
+ */
+<Chat (
+  data: ChatData,
+  height: string = "36rem",
+  class: string = "",
+  private ui: ChatUi = createUi(data),
+)>
+  <section
+    class={["work-chat", class]}
+    style={`--work-chat-height: ${height}`}
+    aria-label="Conversation"
+    oninsert={() => startChat(data, ui)}
+    onremove={() => stopChat(data)}
+  >
+    <header class="work-chat-head">
+      <span class="work-chat-viewing">{viewingLabel(ui.present.length)}</span>
+
+      <AvatarGroup label="Viewing now">
+        <Avatar
+          e:for={id of ui.present.slice(0, VIEWERS_SHOWN)}
+          e:key={(id: string) => id}
+          size="sm"
+          src={photoOf(ui.people, id)}
+          alt={userName(ui.people, id)}
+          title={id === data.me ? `${userName(ui.people, id)} (you)` : userName(ui.people, id)}
+        />
+        <AvatarGroupCount
+          e:if={ui.present.length > VIEWERS_SHOWN}
+          size="sm"
+          count={ui.present.length - VIEWERS_SHOWN}
+        />
+      </AvatarGroup>
+    </header>
+
+    <div class="work-chat-feed">
+      <MessageList
+        label="Messages"
+        atBottom={ui.atBottom}
+        scrollButton={false}
+        initial="instant"
+        onAtBottomChange={(atBottom: boolean) => onBottom(data, ui, atBottom)}
+      >
+        <div class="work-chat-top">
+          <Button
+            e:if={data.messages.hasMore}
+            variant="ghost"
+            size="sm"
+            loading={ui.loadingOlder}
+            onclick={(e: MouseEvent) => loadOlder(data, ui, e)}
+          >Show earlier messages</Button>
+          <span e:elseif={data.messages.length > 0} class="work-chat-start">The conversation starts here.</span>
+        </div>
+
+        <MessageListEmpty
+          e:if={data.messages.length === 0}
+          title="No messages yet"
+          description={data.canPost ? "Write the first one below." : "Nobody has written here."}
+        />
+
+        <div
+          e:for={line of chatLines(data.messages, data.me, data.unreadSince)}
+          e:key={(line: ChatLine) => line.id}
+          class={["work-chat-line", !line.startsRun && "is-joined", line.message.deletedAt !== null && "is-deleted"]}
+          oninsert={() => onLine(data, ui, line.message)}
+        >
+          <Separator e:if={line.day !== ""} label={line.day} class="work-chat-day" />
+
+          <div e:if={line.startsNew} class="work-chat-unread" role="separator" aria-label="New messages">
+            <span>New</span>
+          </div>
+
+          <Message
+            from="user"
+            variant="flat"
+            align="start"
+            showAvatar
+            grouped={!line.startsRun}
+            author={userName(ui.people, line.message.userId)}
+            avatar={photoOf(ui.people, line.message.userId)}
+            time={line.message.createdAt.toISOString()}
+            timeLabel={timeLabel(line.message.createdAt)}
+            title={whenTitle(line.message.createdAt)}
+          >
+            <p e:if={line.message.deletedAt !== null} class="work-chat-deleted">Message deleted</p>
+
+            <form
+              e:elseif={ui.editingId === line.id}
+              class="work-chat-edit"
+              onsubmit={() => saveEdit(data, ui, line.message)}
+            >
+              <Textarea
+                value={ui.editDraft}
+                rows={1}
+                maxRows={8}
+                resize="none"
+                autoFocus
+                aria-label="Edit message"
+                onkeydown={(e: KeyboardEvent) => onEditKey(data, ui, line.message, e)}
+              />
+
+              <div class="work-chat-edit-actions">
+                <Button size="sm" variant="ghost" onclick={() => cancelEdit(data, ui)}>Cancel</Button>
+                <Button size="sm" type="submit" loading={ui.saving}>Save</Button>
+              </div>
+            </form>
+
+            <MessageContent e:else>
+              <p class="work-chat-body"><span
+                e:for={part of bodyParts(line.message.body, ui.people)}
+                class={part.kind === "mention" ? ["work-chat-mention", part.userId === data.me && "is-me"] : undefined}
+              ><a
+                e:if={part.kind === "link"}
+                href={part.href}
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+              >{part.text}</a><span e:else>{part.text}</span></span><span
+                e:if={line.message.editedAt !== null}
+                class="work-chat-edited"
+              > (edited)</span></p>
+            </MessageContent>
+
+            <div
+              e:if={line.message.deletedAt === null && ui.editingId !== line.id && (line.message.userId === data.me || data.canModerate)}
+              class="work-chat-actions"
+              role="group"
+              aria-label="Message actions"
+            >
+              <Button
+                e:if={line.message.userId === data.me && data.canPost}
+                variant="ghost"
+                size="sm"
+                icon
+                label="Edit message"
+                title="Edit"
+                onclick={() => startEdit(ui, line.message)}
+              ><Icon name="pencil" /></Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon
+                label="Delete message"
+                title="Delete"
+                onclick={() => askDelete(ui, line.message)}
+              ><Icon name="trash" /></Button>
+            </div>
+          </Message>
+        </div>
+      </MessageList>
+
+      <button
+        type="button"
+        class="work-chat-jump"
+        inert={ui.atBottom}
+        aria-label={newCount(data.messages, ui.seenAt, data.me) > 0 ? undefined : "Go to the newest message"}
+        onclick={() => toNewest(ui)}
+      >
+        <span e:if={newCount(data.messages, ui.seenAt, data.me) > 0}>{newMessagesLabel(newCount(data.messages, ui.seenAt, data.me))}</span>
+        <Icon name="arrow-down" />
+      </button>
+    </div>
+
+    <footer class="work-chat-foot">
+      <div
+        e:if={ui.menuOpen && data.canPost}
+        id={menuId(data)}
+        class="work-chat-menu"
+        role="listbox"
+        aria-label="People to mention"
+      >
+        <div
+          e:for={[index, person] of offered(data, ui.menuQuery).entries()}
+          e:key={([index, person]: [number, ChatUser]) => person.id}
+          id={optionId(data, person.id)}
+          class="work-chat-option"
+          role="option"
+          aria-selected={index === ui.menuIndex ? "true" : "false"}
+          data-highlighted={index === ui.menuIndex ? "" : undefined}
+          onmousedown={(e: MouseEvent) => e.preventDefault()}
+          onclick={() => pickMention(data, ui, person)}
+        >
+          <Avatar size="sm" src={person.photo ?? ""} alt={person.name} />
+          <span>{person.name}</span>
+        </div>
+      </div>
+
+      <form e:if={data.canPost} class="work-chat-composer" onsubmit={() => send(data, ui)}>
+        <Textarea
+          id={composerId(data)}
+          value={ui.draft}
+          rows={1}
+          maxRows={6}
+          resize="none"
+          placeholder="Write a message"
+          aria-label="Message"
+          aria-describedby={`${composerId(data)}-hint`}
+          aria-controls={ui.menuOpen ? menuId(data) : undefined}
+          aria-autocomplete="list"
+          aria-activedescendant={ui.menuOpen && offered(data, ui.menuQuery)[ui.menuIndex] ? optionId(data, offered(data, ui.menuQuery)[ui.menuIndex].id) : undefined}
+          oninput={(e: InputEvent) => onDraftInput(data, ui, e)}
+          onkeydown={(e: KeyboardEvent) => onComposerKey(data, ui, e)}
+        />
+
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={ui.sending || ui.draft.trim() === ""}
+          focusableWhenDisabled
+        >Send</Button>
+      </form>
+
+      <p e:else class="work-chat-closed">You can read this conversation. You cannot write in it.</p>
+
+      <div class="work-chat-status">
+        <p e:if={ui.error !== ""} class="work-chat-error" role="alert">{ui.error}</p>
+        <p e:elseif={ui.typers.length > 0} class="work-chat-typing">{typingLabel(typingNames(ui))}</p>
+        <p
+          e:elseif={ui.draft.length > MESSAGE_LIMIT - 200}
+          class="work-chat-typing"
+        >{ui.draft.length} of {MESSAGE_LIMIT} characters</p>
+        <p e:else id={`${composerId(data)}-hint`} class="work-chat-hint">Enter sends. Shift+Enter starts a new line. @ mentions a person.</p>
+      </div>
+    </footer>
+
+    <AlertDialog
+      open={ui.deleteOpen}
+      title={deleteTitle(data, ui)}
+      description="The message is removed for everyone, and a line stays in its place that says a message was deleted."
+      size="sm"
+    >
+      <AlertDialogFooter>
+        <AlertDialogCancel>Cancel</AlertDialogCancel>
+        <AlertDialogAction variant="danger" onclick={() => confirmDelete(data, ui)}>Delete</AlertDialogAction>
+      </AlertDialogFooter>
+    </AlertDialog>
+  </section>
+</Chat>

@@ -1,0 +1,11 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
+@layer templates {
+  /* The badge stands in the line of the text beside it. With nothing unread
+     it draws nothing and takes no room. */
+  .work-chat-unread-badge {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+  }
+}

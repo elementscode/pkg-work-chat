@@ -1,0 +1,43 @@
+// UnreadBadge: how many messages the current user has not read, live.
+//
+//   <UnreadBadge unread={unread} subject={{ kind: "deal", id: deal.id }} />   one record
+//   <UnreadBadge unread={unread} />                                           every record, for a menu entry
+//
+// unread is what watchUnread() returned in the app's route. One view serves
+// every badge on the page. The badge draws nothing while the count is 0,
+// and changes when a message is written or the conversation is read.
+
+import "./style.css";
+import type { LiveView } from "@elements/app";
+import { Badge } from "@elements/ui/badge";
+import { Follower, Subject, UnreadCount, countLabel, unreadOf } from "../../models";
+
+function label(count: UnreadCount): string {
+  const messages = count.unread === 1 ? "1 unread message" : `${count.unread} unread messages`;
+
+  if (count.unreadMentions === 0) {
+    return messages;
+  }
+
+  return `${messages}, ${count.unreadMentions === 1 ? "1 mention of you" : `${count.unreadMentions} mentions of you`}`;
+}
+
+/**
+ * A count of unread messages. unread is the live rows `watchUnread()`
+ * returned. subject is the record to count for, or left out for every
+ * record. A mention of the current user turns the badge to the warning
+ * color and puts @ before the count.
+ */
+<UnreadBadge (
+  unread: LiveView<Follower>,
+  subject: Subject | null = null,
+  class: string = "",
+)>
+  <span class={["work-chat-unread-badge", class]}>
+    <Badge
+      e:if={unreadOf(unread, subject).unread > 0 || unreadOf(unread, subject).unreadMentions > 0}
+      variant={unreadOf(unread, subject).unreadMentions > 0 ? "warning" : "neutral"}
+      aria-label={label(unreadOf(unread, subject))}
+    >{unreadOf(unread, subject).unreadMentions > 0 ? "@" : ""}{countLabel(Math.max(unreadOf(unread, subject).unread, unreadOf(unread, subject).unreadMentions))}</Badge>
+  </span>
+</UnreadBadge>

@@ -1,0 +1,68 @@
+import "./style.css";
+import type { InboxData, InboxLinks, InboxRow } from "./index";
+import { Avatar } from "@elements/ui/avatar";
+import { Badge } from "@elements/ui/badge";
+import { ButtonLink } from "@elements/ui/button";
+import { Empty } from "@elements/ui/empty";
+import { Icon } from "@elements/ui/icon";
+import { ItemGroup, ItemLink, ItemMedia } from "@elements/ui/item";
+import { PageHeader } from "@elements/ui/page-header";
+import { countLabel, whenLabel } from "../../models";
+
+function unreadLabel(row: InboxRow): string {
+  return row.unread === 1 ? "1 unread message" : `${row.unread} unread messages`;
+}
+
+function mentionLabel(row: InboxRow): string {
+  return row.unreadMentions === 1 ? "1 mention of you" : `${row.unreadMentions} mentions of you`;
+}
+
+/**
+ * The content of the inbox: the conversations the current user has not
+ * read, the one written in last first. data is what the page's load
+ * function returns. links is where the app routes the page of a record.
+ */
+<Inbox (
+  data: InboxData,
+  links: InboxLinks,
+)>
+  <div class="work-chat-inbox stack is-lg">
+    <PageHeader title="Inbox" description="Conversations with a message or a mention you have not read." />
+
+    <Empty
+      e:if={data.rows.length === 0}
+      title={data.page > 1 ? "No more conversations" : "Nothing unread"}
+      description={data.page > 1 ? "The earlier pages hold the rest." : "A conversation you follow is listed here when someone writes in it or mentions you."}
+    >
+      <Icon slot="icon" name="inbox" />
+    </Empty>
+
+    <ItemGroup e:else label="Unread conversations" class="work-chat-inbox-list">
+      <ItemLink
+        e:for={row of data.rows}
+        e:key={(row: InboxRow) => `${row.kind}-${row.id}`}
+        href={links.subject(row.kind, row.id)}
+        variant="outline"
+        title={row.title}
+        description={`${row.lastByMe ? "You" : row.lastBy}: ${row.lastText}`}
+        class="work-chat-inbox-row"
+      >
+        <ItemMedia slot="media" variant="avatar"><Avatar size="sm" alt={row.lastBy} /></ItemMedia>
+
+        <div class="work-chat-inbox-end">
+          <time class="work-chat-inbox-when" datetime={row.lastAt.toISOString()}>{whenLabel(row.lastAt)}</time>
+
+          <span class="work-chat-inbox-counts">
+            <Badge e:if={row.unreadMentions > 0} variant="warning" aria-label={mentionLabel(row)}>@{countLabel(row.unreadMentions)}</Badge>
+            <Badge e:if={row.unread > 0} variant="neutral" aria-label={unreadLabel(row)}>{countLabel(row.unread)}</Badge>
+          </span>
+        </div>
+      </ItemLink>
+    </ItemGroup>
+
+    <nav e:if={data.page > 1 || data.hasNext} class="work-chat-inbox-pages" aria-label="Pages of the inbox">
+      <ButtonLink e:if={data.page > 1} href={`?page=${data.page - 1}`}>Newer</ButtonLink>
+      <ButtonLink e:if={data.hasNext} href={`?page=${data.page + 1}`}>Older</ButtonLink>
+    </nav>
+  </div>
+</Inbox>
