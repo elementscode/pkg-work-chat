@@ -297,9 +297,13 @@ It reads the query `page`.
 | `Post` | Sending a message, changing or deleting one's own, and reporting typing. |
 | `Moderate` | Deleting another person's message. The person also needs `Post`. |
 
-Access is checked when a page opens a conversation. A page that is already
-open keeps receiving messages until it is closed or the person's session
-ends, as `elements man livetable` describes for a view.
+`authorize` is asked when a page opens a conversation and again for every
+message sent, changed or deleted, every read mark and every typing report. A
+page receives a conversation's messages from the moment `openChat` returns
+until the page is closed or the person's session ends, which is when Elements
+stops a view (`elements man livetable`). A person's unread count of a subject
+ends when the first message is stored after the `mentionable` hook stops
+returning them, and when their next `watchUnread` is refused `Read` on it.
 
 ## Realtime
 
