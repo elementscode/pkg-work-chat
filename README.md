@@ -60,7 +60,7 @@ export default function route(req: Request, res: Response) {
 ```
 
 ```ehtml app/pages/deal/template.ehtml
-import "#app/shared/styles/page.css";
+import "./style.css";
 import type { ChatData } from "@elements/work-chat";
 import { Chat } from "@elements/work-chat/templates/chat";
 
@@ -74,10 +74,14 @@ import { Chat } from "@elements/work-chat/templates/chat";
 </html>
 ```
 
+```css app/pages/deal/style.css
+@import "#app/shared/styles/page.css";
+```
+
 `<Chat>` is 36rem high. `height` takes any CSS length: `height="100%"` fills
 a side panel that has a height. It fits a panel 360px wide.
 
-The inbox is a page, with the same two files:
+The inbox is a page, with the same three files:
 
 ```ts app/pages/inbox/index.ts
 import { Request, Response } from "@elements/app";
@@ -90,7 +94,7 @@ export default function route(req: Request, res: Response) {
 ```
 
 ```ehtml app/pages/inbox/template.ehtml
-import "#app/shared/styles/page.css";
+import "./style.css";
 import type { InboxData } from "@elements/work-chat/pages/inbox";
 import { Inbox } from "@elements/work-chat/pages/inbox/template";
 
@@ -146,37 +150,38 @@ record, for a menu entry.
 
 ### Hooks
 
-With `@elements/auth`, and a deal the app owns:
+With `@elements/auth`, every signed-in person reads and writes every
+conversation:
 
 ```ts setup/packages.ts
 import * as auth from "@elements/auth";
 import * as workChat from "@elements/work-chat";
-import { canSeeDeal, dealTitles, peopleOnDeal } from "#app/shared/deals";
+import { WorkChatAction } from "@elements/work-chat/models";
+import type { ChatUser, Mention, Subject } from "@elements/work-chat/models";
+
+function people(): ChatUser[] {
+  return auth.listUsers().map((user) => ({ id: user.id, name: user.name || user.email }));
+}
 
 workChat.configure({}, {
-  authorize: (action, subject) => {
-    const user = auth.currentUser();
-
-    if (user === undefined) {
-      return false;
-    }
-
-    return subject === null || canSeeDeal(user.id, subject.id);
-  },
+  authorize: (action: WorkChatAction, subject: Subject | null) => auth.currentUser() !== undefined,
   currentUserId: () => auth.currentUser()?.id ?? null,
-  users: (ids) => auth.listUsers().filter((user) => ids.includes(user.id)),
-  mentionable: (subject) => peopleOnDeal(subject.id),
-  subjects: (subjects) => dealTitles(subjects.map((subject) => subject.id)),
-  onMention: (mention) => {
-    new MentionEmailJob(mention).schedule();
+  users: (ids) => people().filter((person) => ids.includes(person.id)),
+  mentionable: (subject) => people(),
+  subjects: (subjects) => subjects.map((subject) => ({ ...subject, title: `${subject.kind} ${subject.id}` })),
+  onMention: (mention: Mention) => {
+    console.log(`${mention.byUserId} mentioned ${mention.mentionedUserId}: ${mention.text}`);
   },
 });
 ```
 
-`authorize` is asked with the subject each time a conversation is opened and
-each time a message is sent, changed or deleted. A person the hook refuses
-is given no message of that subject, when the page opens or afterwards.
-Hooks lists every hook.
+An app with records decides by the record. `authorize` returns whether the
+current user may see `subject.id`, `mentionable` returns the people who may
+see it, `subjects` returns each record's name, and `onMention` schedules the
+app's own email job. `authorize` is asked with the subject each time a
+conversation is opened and each time a message is sent, changed or deleted.
+A person the hook refuses is sent no message of that subject. Hooks lists
+every hook.
 
 ## Exports
 
@@ -187,7 +192,7 @@ a UUID. An id of a person is a UUID.
 | Function | What it does |
 |---|---|
 | `openChat(subject): ChatData` | Asks `authorize` for `Read` on the subject, then returns what `<Chat>` draws: the newest 50 messages as live rows, a listener for who is viewing and typing, and the people it names. |
-| `watchUnread(): LiveView<Follower>` | Asks `authorize` for `Read` with a null subject, then returns the current user's rows that have something unread, live, for `<UnreadBadge>`. |
+| `watchUnread(): LiveView<Follower>` | Asks `authorize` for `Read` with a null subject, then returns the current user's follower rows that have an unread message or an unread mention, as live rows for `<UnreadBadge>`. |
 | `unreadCounts(userId, subjects): UnreadCount[]` | `{ kind, id, unread, unreadMentions }` for each subject, in one query. No hook is called. |
 | `unreadTotal(userId): { unread, unreadMentions }` | The same over every subject the person follows. |
 | `recordMessage({ subject, userId, body, createdAt? }): ChatMessage` | Stores a message as a person with no access check, for the app's own code, a job or a seed. Open pages of the subject receive it. |
@@ -223,8 +228,8 @@ and `templates/unread-badge` exports `<UnreadBadge unread subject? class? />`.
   "2 new messages" and goes to the newest.
 - "Show earlier messages" reads the 50 before the oldest shown.
 - The head lists who has the conversation open now. A person leaves the
-  list when their tab closes, when it has been hidden for a minute, or
-  about two minutes after their connection is lost.
+  list three seconds after their tab closes, about a minute after they go
+  to another page, and about two minutes after their connection is lost.
 - "Ada is typing" shows while another person types.
 - Opening a conversation, or having its newest message in view, marks it
   read.
@@ -274,6 +279,11 @@ LiveTable partitioned on the person. Each of the three is delivered through
 the app's Postgres database to every app machine, so two people on two
 machines see each other's messages, presence and counts. The rate limit and
 the "viewing now" rows are rows of the same database.
+
+Writes on one subject take turns: a message, a new follower and a read each
+take a Postgres advisory lock named for the subject until their transaction
+ends. So an unread count is exactly the number of messages written after
+the person last read, whatever arrives at the same moment.
 
 ## Tables
 

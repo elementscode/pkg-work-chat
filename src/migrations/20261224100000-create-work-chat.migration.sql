@@ -190,11 +190,28 @@ create or replace trigger viewersTouchUpdatedAt
 -- A new message is unread for every follower of its subject but its author.
 -- A message that is deleted is no longer unread for the followers who had
 -- not read it.
+--
+-- The follower rows are locked in the order of their ids before they are
+-- changed. Two people who write on one subject at once each change the
+-- other's row, and taking the rows in one order is what keeps the two
+-- transactions from waiting on each other in a circle.
 create or replace function workChat.messagesCountUnread()
 returns trigger
 language plpgsql
 as $$
+declare
+  r record;
 begin
+  r := coalesce(new, old);
+
+  perform 1
+     from workChat.followers
+    where subjectKind = r.subjectKind
+      and subjectId = r.subjectId
+      and userId <> r.userId
+    order by id
+      for update;
+
   if tg_op = 'INSERT' then
     update workChat.followers
        set unread = unread + 1

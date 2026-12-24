@@ -1,6 +1,6 @@
 import { ForbiddenError, LiveTable, LiveView, ValidationError, db, sql } from "@elements/app";
 import { authorize, currentUser } from "./configure";
-import { checkedSubject } from "./messages";
+import { checkedSubject, lockSubject } from "./messages";
 import { Follower, Subject, UnreadCount, WorkChatAction, isId, isSubject } from "./models";
 
 /**
@@ -141,21 +141,26 @@ export function unreadTotal(userId: string): { unread: number; unreadMentions: n
  */
 export function follow(subject: Subject, userId: string): void {
   const checked = checkedSubject(subject);
+  const person = checkedUser(userId);
 
-  db.query`
-    insert into workChat.followers (
-      userId,
-      subjectKind,
-      subjectId,
-      lastReadAt
-    ) values (
-      ${checkedUser(userId)},
-      ${checked.kind},
-      ${checked.id},
-      clock_timestamp()
-    )
-    on conflict on constraint followersUserSubject do nothing
-  `;
+  db.tx(() => {
+    lockSubject(checked);
+
+    db.query`
+      insert into workChat.followers (
+        userId,
+        subjectKind,
+        subjectId,
+        lastReadAt
+      ) values (
+        ${person},
+        ${checked.kind},
+        ${checked.id},
+        clock_timestamp()
+      )
+      on conflict on constraint followersUserSubject do nothing
+    `;
+  });
 }
 
 /**
@@ -184,34 +189,23 @@ export function unfollow(subject: Subject, userId: string): void {
  */
 export function recordRead(subject: Subject, userId: string): boolean {
   const checked = checkedSubject(subject);
+  const person = checkedUser(userId);
 
-  return !db.query`
-    update workChat.followers
-    set
-      unread = 0,
-      unreadMentions = 0,
-      lastReadAt = clock_timestamp()
-    where
-      userId = ${checkedUser(userId)}
-      and subjectKind = ${checked.kind}
-      and subjectId = ${checked.id}
-      and (unread > 0 or unreadMentions > 0)
-    returning id
-  `.empty();
-}
+  return db.tx(() => {
+    lockSubject(checked);
 
-/**
- * When a person last read a subject, or null when they do not follow it.
- *
- * @server
- */
-export function lastReadAt(subject: Subject, userId: string): Date | null {
-  return db.query<{ lastReadAt: Date }>`
-    select lastReadAt
-    from workChat.followers
-    where
-      userId = ${userId}
-      and subjectKind = ${subject.kind}
-      and subjectId = ${subject.id}
-  `.first()?.lastReadAt ?? null;
+    return !db.query`
+      update workChat.followers
+      set
+        unread = 0,
+        unreadMentions = 0,
+        lastReadAt = clock_timestamp()
+      where
+        userId = ${person}
+        and subjectKind = ${checked.kind}
+        and subjectId = ${checked.id}
+        and (unread > 0 or unreadMentions > 0)
+      returning id
+    `.empty();
+  });
 }

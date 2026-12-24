@@ -94,6 +94,21 @@ function checkPace(userId: string): void {
   }
 }
 
+/**
+ * Makes the writes on one subject take turns, until the transaction ends.
+ * A message, a new follower and a read each change what is unread for the
+ * subject's followers, and in turn each sees what the one before it wrote,
+ * so the stored counts are exactly the rows they count. Call it first in a
+ * `db.tx()`.
+ *
+ * @server
+ */
+export function lockSubject(subject: Subject): void {
+  db.query`
+    select pg_advisory_xact_lock(hashtextextended(${`work-chat:${subject.kind}:${subject.id}`}, 0))
+  `;
+}
+
 /* Makes each person a follower of the subject who is not one yet, with
    nothing unread. The rows are written in the order of the ids, so two
    transactions that add the same people never wait on each other in a
@@ -165,6 +180,7 @@ function storeMessage(input: NewMessage, people: ChatUser[]): ChatMessage {
   const mentioned = mentionedOthers(input.body, input.userId);
 
   return db.tx(() => {
+    lockSubject(input.subject);
     ensureFollowers(input.subject, [input.userId, ...mentioned]);
 
     const message = db.query<ChatMessage>`
@@ -277,6 +293,8 @@ function editMessage(item: ChatMessage, subject: Subject): ChatMessage {
   const people = mentionableOf(subject);
 
   return db.tx(() => {
+    lockSubject(subject);
+
     const stored = lockedMessage(item.id, subject);
 
     if (stored.userId !== userId || stored.deletedAt !== null) {
@@ -332,6 +350,8 @@ function removeMessage(item: ChatMessage, subject: Subject): ChatMessage {
   const userId = currentUser();
 
   return db.tx(() => {
+    lockSubject(subject);
+
     const stored = lockedMessage(item.id, subject);
 
     if (stored.userId !== userId) {
@@ -434,6 +454,8 @@ export function deleteConversation(subject: Subject): void {
   const checked = checkedSubject(subject);
 
   db.tx(() => {
+    lockSubject(checked);
+
     db.query`
       delete from workChat.followers
       where

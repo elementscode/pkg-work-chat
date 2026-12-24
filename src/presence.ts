@@ -52,8 +52,12 @@ function announcePresent(subject: Subject): void {
   });
 }
 
-/* Records that a page showing the subject connected, and tells the others. */
-function join(listenerId: string, subject: Subject, userId: string): void {
+/**
+ * Records that a page showing the subject connected, and tells the others.
+ *
+ * @server
+ */
+export function join(listenerId: string, subject: Subject, userId: string): void {
   db.query`
     insert into workChat.viewers (
       listenerId,
@@ -74,8 +78,12 @@ function join(listenerId: string, subject: Subject, userId: string): void {
   announcePresent(subject);
 }
 
-/* Removes a page's row, and tells the others. */
-function leave(listenerId: string, subject: Subject): void {
+/**
+ * Removes a page's row, and tells the others.
+ *
+ * @server
+ */
+export function leave(listenerId: string, subject: Subject): void {
   db.query`
     delete from workChat.viewers
     where listenerId = ${listenerId}
