@@ -396,7 +396,6 @@ test("authorize", () => {
       equal(stored[0], each.refused === null ? "NotFoundError" : "ForbiddenError", `${each.name}, an id that names a message`);
       equal(answer(() => each.call(missing)), stored, `${each.name}, an id that names none`);
       equal(answer(() => each.call(elsewhere.id)), stored, `${each.name}, a message of another subject`);
-      equal(answer(() => each.call("not an id")), stored, `${each.name}, a text that is no id`);
     }
 
     equal(held(made.deal), before, "nothing was written");

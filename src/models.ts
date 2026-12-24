@@ -135,11 +135,11 @@ export const RUN_MILLISECONDS = 5 * 60 * 1000;
 
 const ID_SHAPE = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 
-const ID = new RegExp(`^${ID_SHAPE}$`, "i");
+const ID = new RegExp(`^${ID_SHAPE}$`);
 
 const KIND = /^[a-z][a-z0-9-]{0,39}$/;
 
-/** Whether text has the shape of a row id, a UUID. */
+/** Whether a value is the text of a row id as the database writes it: a UUID in lower case, with nothing around it. */
 export function isId(text: unknown): text is string {
   return typeof text === "string" && ID.test(text);
 }

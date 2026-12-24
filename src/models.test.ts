@@ -55,7 +55,11 @@ function follower(subjectId: string, unread: number, unreadMentions: number): Fo
 test("models", () => {
   test("a subject is a kind of lower case letters, digits and dashes, and a UUID", () => {
     equal(isSubject({ kind: "deal", id: DEAL }), true);
-    equal(isSubject({ kind: "support-request2", id: DEAL.toUpperCase() }), true);
+    equal(isSubject({ kind: "support-request2", id: DEAL }), true);
+    equal(isSubject({ kind: "deal", id: ADA.id }), true);
+    equal(isSubject({ kind: "deal", id: ADA.id.toUpperCase() }), false);
+    equal(isSubject({ kind: "deal", id: ` ${DEAL} ` }), false);
+    equal(isSubject({ kind: "deal", id: [DEAL] }), false);
     equal(isSubject({ kind: "Deal", id: DEAL }), false);
     equal(isSubject({ kind: "2deal", id: DEAL }), false);
     equal(isSubject({ kind: "deal", id: "42" }), false);

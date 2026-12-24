@@ -1,15 +1,27 @@
-import { db } from "@elements/app";
+import { NotFoundError, db } from "@elements/app";
 import { authorize, currentUser, mentionableOf, usersOf } from "./configure";
 import { checkedSubject } from "./messages";
-import { ChatUser, Subject, WorkChatAction, isId } from "./models";
+import { ChatUser, Subject, WorkChatAction } from "./models";
 import { announceTyping, stay } from "./presence";
-import { recordRead } from "./unread";
+import { checkedUsers, recordRead } from "./unread";
 
 /* The most people one call names. */
 const USERS_A_CALL = 100;
 
-/* The most characters a listener id holds. Elements writes one in 22. */
-const LISTENER_ID_LIMIT = 64;
+/* The id of a listener: the letters, digits, dashes and underscores
+   Elements writes one in, 22 of them, and at most 64. Upper and lower case
+   are different ids. */
+const LISTENER_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/* The id of a page's listener. A value that is not the text of one names
+   no page. */
+function checkedListener(listenerId: unknown): string {
+  if (typeof listenerId !== "string" || !LISTENER_ID.test(listenerId)) {
+    throw new NotFoundError();
+  }
+
+  return listenerId;
+}
 
 /**
  * Marks a subject read for the current user. The chat calls it when the
@@ -18,9 +30,11 @@ const LISTENER_ID_LIMIT = 64;
  * @rpc
  */
 export function markRead(subject: Subject): void {
-  authorize(WorkChatAction.Read, checkedSubject(subject));
+  const checked = checkedSubject(subject);
 
-  recordRead(subject, currentUser());
+  authorize(WorkChatAction.Read, checked);
+
+  recordRead(checked, currentUser());
 }
 
 /**
@@ -30,9 +44,11 @@ export function markRead(subject: Subject): void {
  * @rpc
  */
 export function sendTyping(subject: Subject): void {
-  authorize(WorkChatAction.Post, checkedSubject(subject));
+  const checked = checkedSubject(subject);
 
-  announceTyping(checkedSubject(subject), currentUser());
+  authorize(WorkChatAction.Post, checked);
+
+  announceTyping(checked, currentUser());
 }
 
 /**
@@ -43,13 +59,12 @@ export function sendTyping(subject: Subject): void {
  * @rpc
  */
 export function keepViewing(subject: Subject, listenerId: string): void {
-  authorize(WorkChatAction.Read, checkedSubject(subject));
+  const checked = checkedSubject(subject);
+  const listener = checkedListener(listenerId);
 
-  if (typeof listenerId !== "string" || listenerId === "" || listenerId.length > LISTENER_ID_LIMIT) {
-    return;
-  }
+  authorize(WorkChatAction.Read, checked);
 
-  stay(listenerId, checkedSubject(subject), currentUser());
+  stay(listener, checked, currentUser());
 }
 
 /* The people among the ids that a page of the subject shows: who wrote one
@@ -96,10 +111,9 @@ function shownOn(subject: Subject, ids: string[]): string[] {
  */
 export function chatUsers(subject: Subject, ids: string[]): ChatUser[] {
   const checked = checkedSubject(subject);
+  const asked = checkedUsers(ids).slice(0, USERS_A_CALL);
 
   authorize(WorkChatAction.Read, checked);
-
-  const asked = [...new Set(ids.filter(isId).map((id) => id.toLowerCase()))].slice(0, USERS_A_CALL);
 
   if (asked.length === 0) {
     return [];

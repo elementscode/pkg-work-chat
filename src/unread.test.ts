@@ -1,4 +1,4 @@
-import { ForbiddenError, ValidationError, test, assert, equal, db } from "@elements/app";
+import { ForbiddenError, NotFoundError, ValidationError, test, assert, equal, db } from "@elements/app";
 import { openChat } from "./chat";
 import { listUnread } from "./inbox";
 import { deleteConversation, recordMessage } from "./messages";
@@ -411,10 +411,11 @@ test("unread", () => {
     equal(openChat(deal).unreadSince, null);
   });
 
-  test("chatUsers names the people asked for, and skips what is not an id", () => {
+  test("chatUsers names the people asked for, and refuses a list with what is not an id", () => {
     setUp();
 
-    equal(chatUsers(subject(), [BEN.id, "nobody", STRANGER]).map((person) => person.name), ["Ben Ortiz"]);
+    equal(chatUsers(subject(), [BEN.id, STRANGER]).map((person) => person.name), ["Ben Ortiz"]);
+    refuses(() => chatUsers(subject(), [BEN.id, "nobody", STRANGER]), ValidationError);
   });
 
   test("chatUsers names only the people its subject shows, and leaves any other id out", () => {
@@ -534,7 +535,7 @@ test("unread", () => {
     keepViewing(deal, "page-12");
     equal(viewerAges(deal), [["page-11", ADA.id, 0], ["page-12", BEN.id, 60]]);
 
-    keepViewing(deal, "");
+    refuses(() => keepViewing(deal, ""), NotFoundError);
     equal(viewerRows(deal), ["page-11", "page-12"]);
   });
 

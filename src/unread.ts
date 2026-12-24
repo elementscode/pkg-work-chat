@@ -86,13 +86,28 @@ export function watchUnread(): LiveView<Follower> {
   return followers.view({ userId: me });
 }
 
-/* The id of a person, in lower case, or a ValidationError. */
+const NOT_A_PERSON = "A person's id is a UUID.";
+
+/* The id of a person, or a ValidationError. */
 function checkedUser(userId: unknown): string {
   if (!isId(userId)) {
-    throw new ValidationError("A person's id is a UUID.");
+    throw new ValidationError(NOT_A_PERSON);
   }
 
-  return userId.toLowerCase();
+  return userId;
+}
+
+/**
+ * The ids of a list of people, each once, in the order given. A value that
+ * is not a list, or a list with an item that is not the text of an id, is a
+ * ValidationError.
+ */
+export function checkedUsers(userIds: unknown): string[] {
+  if (!Array.isArray(userIds)) {
+    throw new ValidationError(NOT_A_PERSON);
+  }
+
+  return [...new Set(userIds.map(checkedUser))];
 }
 
 /**
@@ -126,7 +141,7 @@ export function unreadCounts(userId: string, subjects: Subject[]): UnreadCount[]
   `.all();
 
   return subjects.map((subject) => {
-    const row = rows.find((each) => each.kind === subject.kind && each.id === subject.id.toLowerCase());
+    const row = rows.find((each) => each.kind === subject.kind && each.id === subject.id);
 
     return {
       kind: subject.kind,

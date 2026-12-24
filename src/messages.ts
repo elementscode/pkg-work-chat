@@ -42,16 +42,40 @@ export function checkedSubject(subject: unknown): Subject {
     );
   }
 
-  return { kind: subject.kind, id: subject.id.toLowerCase() };
+  return { kind: subject.kind, id: subject.id };
 }
 
-/* The id of a person, in lower case, or a ValidationError. */
+/* The id of a person, or a ValidationError. */
 function checkedUser(userId: unknown): string {
   if (!isId(userId)) {
     throw new ValidationError("A message needs the id of the person who wrote it, a UUID.");
   }
 
-  return userId.toLowerCase();
+  return userId;
+}
+
+/* The id a page gave the message it sends, or undefined when it gave none.
+   Any other value is refused with a ValidationError. */
+function checkedNewId(id: unknown): string | undefined {
+  if (id === undefined) {
+    return undefined;
+  }
+
+  if (!isId(id)) {
+    throw new ValidationError("A message's id is a UUID.");
+  }
+
+  return id;
+}
+
+/* The id of the message a page changes. A value that is not the text of an
+   id is answered as an id the subject has no message for. */
+function checkedMessageId(id: unknown): string {
+  if (!isId(id)) {
+    throw new NotFoundError();
+  }
+
+  return id;
 }
 
 /* The text of a message, or a ValidationError that says what is wrong with it. */
@@ -263,31 +287,24 @@ export function recordMessage(input: NewMessage): ChatMessage {
   return storeMessage({ id: input.id, subject, userId, body, createdAt: input.createdAt }, people);
 }
 
-/* The message a person sends from the chat: checked, limited and stored. */
-function postMessage(item: Partial<ChatMessage>, subject: Subject): ChatMessage {
+/* The message a person sends from the chat: checked, limited and stored.
+   id is the checked id the page gave it, or undefined. */
+function postMessage(id: string | undefined, text: unknown, subject: Subject): ChatMessage {
   const userId = currentUser();
-  const body = checkedBody(item.body);
+  const body = checkedBody(text);
   const people = mentionableOf(subject);
-
-  if (item.id !== undefined && !isId(item.id)) {
-    throw new ValidationError("A message's id is a UUID.");
-  }
 
   checkMentions(mentionedOthers(body, userId), people);
   checkPace(userId);
 
-  return storeMessage({ id: item.id, subject, userId, body }, people);
+  return storeMessage({ id, subject, userId, body }, people);
 }
 
 /* The stored message of a subject, locked until the transaction ends, or
    null when the subject has no message with the id. A message of another
    subject is not found, so a page can change only the messages of the
    subject it was opened on. */
-function lockedMessage(id: unknown, subject: Subject): ChatMessage | null {
-  if (!isId(id)) {
-    return null;
-  }
-
+function lockedMessage(id: string, subject: Subject): ChatMessage | null {
   const message = db.query<ChatMessage>`
     select
       id,
@@ -314,15 +331,15 @@ function lockedMessage(id: unknown, subject: Subject): ChatMessage | null {
    Another person's message is answered as an id the subject has no message
    for, with a NotFoundError, so the answer does not say whether the id
    names a message. */
-function editMessage(item: ChatMessage, subject: Subject): ChatMessage {
+function editMessage(id: string, text: unknown, subject: Subject): ChatMessage {
   const userId = currentUser();
-  const body = checkedBody(item.body);
+  const body = checkedBody(text);
   const people = mentionableOf(subject);
 
   return db.tx(() => {
     lockSubject(subject);
 
-    const stored = lockedMessage(item.id, subject);
+    const stored = lockedMessage(id, subject);
 
     if (stored === null || stored.userId !== userId) {
       throw new NotFoundError();
@@ -380,13 +397,13 @@ function editMessage(item: ChatMessage, subject: Subject): ChatMessage {
    Moderate action is refused as for another person's message, so the
    answer does not say whether the id names a message, and only a person
    with it gets the NotFoundError. */
-function removeMessage(item: ChatMessage, subject: Subject): ChatMessage {
+function removeMessage(id: string, subject: Subject): ChatMessage {
   const userId = currentUser();
 
   return db.tx(() => {
     lockSubject(subject);
 
-    const stored = lockedMessage(item.id, subject);
+    const stored = lockedMessage(id, subject);
 
     if (stored === null) {
       authorize(WorkChatAction.Moderate, subject);
@@ -455,16 +472,24 @@ export let messages: LiveTable<ChatMessage> = new LiveTable<ChatMessage>({
     { name: "createdAt", readonly: true },
   ],
 
+  // The subject and the id are read once, before the hook is asked, and
+  // the hook, the lookup and the write all use those two values.
   insert: (item) => {
-    authorize(WorkChatAction.Post, subjectOf(item));
+    const subject = subjectOf(item);
+    const id = checkedNewId(item.id);
 
-    return postMessage(item, subjectOf(item));
+    authorize(WorkChatAction.Post, subject);
+
+    return postMessage(id, item.body, subject);
   },
 
   update: (item) => {
-    authorize(WorkChatAction.Post, subjectOf(item));
+    const subject = subjectOf(item);
+    const id = checkedMessageId(item.id);
 
-    return item.deletedAt ? removeMessage(item, subjectOf(item)) : editMessage(item, subjectOf(item));
+    authorize(WorkChatAction.Post, subject);
+
+    return item.deletedAt ? removeMessage(id, subject) : editMessage(id, item.body, subject);
   },
 
   // A message is deleted by an update that sets deletedAt, so its row stays.

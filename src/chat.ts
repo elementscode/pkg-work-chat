@@ -70,9 +70,10 @@ function missing(ids: string[], known: ChatUser[]): string[] {
  * @server
  */
 export function openChat(subject: Subject): ChatData {
-  authorize(WorkChatAction.Read, subject);
-
   const checked = checkedSubject(subject);
+
+  authorize(WorkChatAction.Read, checked);
+
   const me = currentUser();
 
   // The listener is made before the rows are read, so a person who arrives
