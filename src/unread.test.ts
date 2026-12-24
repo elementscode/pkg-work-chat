@@ -1,8 +1,8 @@
-import { ValidationError, test, equal, db } from "@elements/app";
+import { ForbiddenError, ValidationError, test, equal, db } from "@elements/app";
 import { openChat } from "./chat";
 import { listUnread } from "./inbox";
 import { deleteConversation, recordMessage } from "./messages";
-import { mentionToken } from "./models";
+import { Follower, mentionToken } from "./models";
 import { join, leave, presentIds, clearViewers } from "./presence";
 import { chatUsers, keepViewing, markRead } from "./rpc";
 import { follow, recordRead, unfollow, unreadCounts, unreadTotal, watchUnread } from "./unread";
@@ -281,6 +281,45 @@ test("unread", () => {
     refuses(() => view.update({ ...row, unread: 0 }), Error);
     refuses(() => view.delete(row), Error);
     equal(counts(deal, BEN), { unread: 1, unreadMentions: 0 });
+  });
+
+  test("a person cannot add, change, remove or mark read another person's unread row", () => {
+    setUp();
+
+    const deal = subject();
+
+    follow(deal, ADA.id);
+    follow(deal, BEN.id);
+    recordMessage({ subject: deal, userId: CAM.id, body: "Unread for both." });
+
+    const bens = db.query<Follower>`
+      select
+        id,
+        userId,
+        subjectKind,
+        subjectId,
+        lastReadAt,
+        unread,
+        unreadMentions
+      from workChat.followers
+      where
+        userId = ${BEN.id}
+        and subjectId = ${deal.id}
+    `.firstOrThrow();
+
+    // Ada's view is of her own rows. She sends Ben's row under her own id.
+    const view = watchUnread();
+    const forged = { ...bens, userId: ADA.id, unread: 0, unreadMentions: 0 };
+
+    refuses(() => view.update(forged), ForbiddenError);
+    refuses(() => view.delete(forged), ForbiddenError);
+    refuses(() => view.insert({ subjectKind: deal.kind, subjectId: deal.id, unread: 0, unreadMentions: 0 }), ForbiddenError);
+
+    markRead(deal);
+
+    equal(counts(deal, ADA), { unread: 0, unreadMentions: 0 });
+    equal(counts(deal, BEN), { unread: 1, unreadMentions: 0 });
+    equal(db.query`select 1 from workChat.followers where id = ${bens.id} and userId = ${BEN.id}`.empty(), false);
   });
 
   test("openChat gives the newest messages, the people they name, and when the reader last read", () => {

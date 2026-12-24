@@ -1,6 +1,6 @@
 import { ForbiddenError, NotFoundError, ValidationError, test, assert, equal, db } from "@elements/app";
 import { deleteConversation, recordMessage } from "./messages";
-import { MESSAGES_A_MINUTE, MESSAGE_LIMIT, Mention, PostedMessage, mentionToken } from "./models";
+import { MESSAGES_A_MINUTE, MESSAGE_LIMIT, Mention, PostedMessage, WorkChatAction, mentionToken } from "./models";
 import { ADA, BEN, CAM, STRANGER, as, counts, refuses, send, setUp, stored, subject, viewOf } from "./test-data";
 
 test("messages", () => {
@@ -179,6 +179,78 @@ test("messages", () => {
     );
 
     equal(stored(sent.id).body, "On the first deal.");
+  });
+
+  test("a person allowed one subject cannot edit or delete a message of another through their own view", () => {
+    const mine = subject();
+    const theirs = subject();
+
+    setUp({ authorize: (action, about) => about === null || about.id === mine.id });
+
+    // One message of the other subject is Ben's and one is Ada's own, so
+    // being the author is not what refuses her.
+    const bens = recordMessage({ subject: theirs, userId: BEN.id, body: "Ben, on the other deal." });
+    const adas = recordMessage({ subject: theirs, userId: ADA.id, body: "Ada, on the other deal." });
+    const view = viewOf(mine);
+
+    for (const message of [bens, adas]) {
+      const before = stored(message.id);
+      const forged = { ...message, subjectKind: mine.kind, subjectId: mine.id };
+
+      refuses(() => view.update({ ...forged, body: "Moved." }), NotFoundError);
+      refuses(() => view.update({ ...forged, body: "", deletedAt: new Date() }), NotFoundError);
+      refuses(() => view.delete(forged), ForbiddenError);
+      equal(stored(message.id), before);
+    }
+
+    equal(viewOf(mine).length, 0);
+  });
+
+  test("a person without Moderate cannot edit or delete another person's message on the same subject", () => {
+    setUp({ authorize: (action) => action !== WorkChatAction.Moderate });
+
+    const deal = subject();
+    const bens = recordMessage({ subject: deal, userId: BEN.id, body: "Ben wrote this." });
+    const before = stored(bens.id);
+    const view = viewOf(deal);
+
+    refuses(() => view.update({ ...bens, body: "Ada's words." }), ForbiddenError);
+    refuses(() => view.update({ ...bens, body: "", deletedAt: new Date() }), ForbiddenError);
+    refuses(() => view.update({ ...bens, userId: ADA.id, body: "", deletedAt: new Date() }), ForbiddenError);
+    refuses(() => view.delete(bens), ForbiddenError);
+    equal(stored(bens.id), before);
+  });
+
+  test("a message for a subject the person cannot read stores no message, no mention and no follower", () => {
+    const mine = subject();
+    const theirs = subject();
+    const told: Mention[] = [];
+
+    setUp({
+      authorize: (action, about) => about === null || about.id === mine.id,
+      onMention: (mention) => {
+        told.push(mention);
+      },
+    });
+
+    const body = `Ask ${mentionToken(BEN.id)}.`;
+
+    refuses(() => viewOf(theirs).insert({ body }), ForbiddenError);
+    refuses(() => viewOf(mine).insert({ body, subjectKind: theirs.kind, subjectId: theirs.id }), Error);
+
+    equal(db.query`select 1 from workChat.messages where subjectId = ${theirs.id}`.empty(), true);
+    equal(db.query`select 1 from workChat.followers where subjectId = ${theirs.id}`.empty(), true);
+
+    const mentions = db.query`
+      select 1
+      from workChat.mentions n
+      join workChat.messages m on m.id = n.messageId
+      where m.subjectId = ${theirs.id}
+    `;
+
+    equal(mentions.empty(), true);
+    equal(told.length, 0);
+    equal(counts(theirs, BEN), null);
   });
 
   test("a mention is stored as a row that names the person, and the hook is told once", () => {
