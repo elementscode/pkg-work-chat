@@ -3,7 +3,7 @@ import { WorkChatHooks, configure } from "./configure";
 import { messages } from "./messages";
 import { CHAT_PAGE_SIZE, ChatMessage, ChatUser, Subject, WorkChatAction } from "./models";
 
-/* Invented people for the tests. The ids are fixed so a test can name them. */
+/* Invented people for the tests. The ids are fixed, so a test can name them. */
 export const ADA: ChatUser = { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "Ada Park", photo: null };
 
 export const BEN: ChatUser = { id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", name: "Ben Ortiz", photo: null };
@@ -12,18 +12,18 @@ export const CAM: ChatUser = { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", name:
 
 export const PEOPLE = [ADA, BEN, CAM];
 
-/* A person no hook knows. */
+/* A person none of the hooks knows. */
 export const STRANGER = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 
-/* A response nothing reads. */
+/* A response that nothing reads. */
 export const RESPONSE = {} as unknown as Response;
 
-/** A request with a query, as a load function reads it. */
+/** A request with a query, as a page's load function reads it. */
 export function request(query: Record<string, string> = {}): Request {
   return { params: {}, query } as unknown as Request;
 }
 
-/* Who the hooks say is signed in. A test changes it with `as`. */
+/* Who the hooks say is signed in. A test changes the person with `as`. */
 let signedIn: string | null = ADA.id;
 
 /** Makes a person the current user of the hooks `setUp` passes. Null is nobody. */
