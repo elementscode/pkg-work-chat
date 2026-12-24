@@ -1,6 +1,6 @@
 {
   name: "@elements/work-chat",
-  description: "A live conversation on any record of an app, such as a deal, an invoice or a task: messages that appear for everyone at once, mentions, who is viewing now, and unread counts.",
+  description: "Live chat on any record of an app, such as a deal or a task. Messages appear at once for everyone viewing the record, with mentions and unread counts.",
   keywords: ["chat", "comments", "discussion", "messages", "mentions", "team chat", "notes on a record", "unread", "presence", "realtime"],
   version: "0.1.0",
 
