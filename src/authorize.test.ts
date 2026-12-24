@@ -4,7 +4,7 @@ import { configure } from "./configure";
 import { recordMessage } from "./messages";
 import { ChatMessage, Subject, WorkChatAction } from "./models";
 import inboxLoad from "./pages/inbox";
-import { chatUsers, markRead, sendTyping } from "./rpc";
+import { chatUsers, keepViewing, markRead, sendTyping } from "./rpc";
 import { follow, watchUnread } from "./unread";
 import { ADA, BEN, RESPONSE, allowOnly, as, refuses, request, setUp, stored, subject, viewOf } from "./test-data";
 
@@ -48,6 +48,7 @@ function guarded(made: Rows): Record<WorkChatAction, Calls> {
       openChat: () => openChat(made.deal),
       markRead: () => markRead(made.deal),
       chatUsers: () => chatUsers(made.deal, [BEN.id]),
+      keepViewing: () => keepViewing(made.deal, "page-1"),
       watchUnread: () => watchUnread(),
       "inbox load": () => inboxLoad(request(), RESPONSE),
     },

@@ -18,7 +18,11 @@ import {
   timeLabel,
   userName,
 } from "../../models";
-import { chatUsers, markRead, sendTyping } from "../../rpc";
+import { chatUsers, keepViewing, markRead, sendTyping } from "../../rpc";
+
+/* How often an open chat writes its "viewing now" row again. The server
+   stops counting a row 90 seconds after its last write. */
+const VIEWING_EVERY = 30000;
 
 /* How often a person who is typing is reported, and how long they are
    shown as typing after the last report. */
@@ -82,6 +86,7 @@ interface Running {
   typedAt: number;
   typerTimers: Map<string, number>;
   readTimer: number;
+  viewingTimer: number;
   readDue: boolean;
   asked: Set<string>;
   onVisibility: () => unknown;
@@ -266,9 +271,21 @@ function readSoon(data: ChatData, ui: ChatUi): void {
   }, READ_AFTER);
 }
 
-/* A tab that is shown again reads what arrived while it was hidden. */
+/* Writes this page's "viewing now" row again, so the person stays listed. */
+function stayViewing(data: ChatData): void {
+  try {
+    keepViewing(data.subject, data.signals.id);
+  } catch {
+    // The next write, 30 seconds on, lists the person again.
+  }
+}
+
+/* A tab that is shown again reads what arrived while it was hidden, and
+   writes its row at once, because a browser slows the timers of a hidden
+   tab. */
 function onVisibility(data: ChatData, ui: ChatUi): void {
   if (document.visibilityState === "visible") {
+    stayViewing(data);
     readSoon(data, ui);
   }
 }
@@ -285,6 +302,7 @@ export function startChat(data: ChatData, ui: ChatUi): void {
     typedAt: 0,
     typerTimers: new Map(),
     readTimer: 0,
+    viewingTimer: window.setInterval(() => stayViewing(data), VIEWING_EVERY),
     readDue: data.unreadSince !== null,
     asked: new Set(),
     onVisibility: () => onVisibility(data, ui),
@@ -309,6 +327,7 @@ export function stopChat(data: ChatData): void {
 
   document.removeEventListener("visibilitychange", run.onVisibility);
   window.clearTimeout(run.readTimer);
+  window.clearInterval(run.viewingTimer);
 
   for (const timer of run.typerTimers.values()) {
     window.clearTimeout(timer);

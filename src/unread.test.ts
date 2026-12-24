@@ -4,9 +4,24 @@ import { listUnread } from "./inbox";
 import { deleteConversation, recordMessage } from "./messages";
 import { mentionToken } from "./models";
 import { join, leave, presentIds, clearViewers } from "./presence";
-import { chatUsers, markRead } from "./rpc";
+import { chatUsers, keepViewing, markRead } from "./rpc";
 import { follow, recordRead, unfollow, unreadCounts, unreadTotal, watchUnread } from "./unread";
-import { ADA, BEN, CAM, STRANGER, as, counts, refuses, send, setUp, subject, viewOf } from "./test-data";
+import {
+  ADA,
+  BEN,
+  CAM,
+  STRANGER,
+  as,
+  counts,
+  refuses,
+  send,
+  setUp,
+  subject,
+  viewOf,
+  viewerAges,
+  viewerRows,
+  writeViewer,
+} from "./test-data";
 
 /* What the triggers hold a person's counts to: the messages other people
    wrote since the person last read, and the mentions of the person since. */
@@ -340,6 +355,47 @@ test("unread", () => {
     leave("page-3", deal);
     equal(presentIds(deal), [BEN.id]);
     equal(presentIds(other), [CAM.id]);
+  });
+
+  test("a viewer row older than the leave timeout is not counted, and the next read deletes it", () => {
+    setUp();
+
+    const deal = subject();
+    const other = subject();
+
+    join("page-7", deal, ADA.id);
+    writeViewer("page-8", deal, BEN.id, "91 seconds");
+    writeViewer("page-9", deal, CAM.id, "60 seconds");
+    writeViewer("page-10", other, BEN.id, "1 hour");
+
+    equal(viewerRows(deal), ["page-7", "page-8", "page-9"]);
+    equal(presentIds(deal), [CAM.id, ADA.id]);
+    equal(viewerRows(deal), ["page-7", "page-9"]);
+
+    // A read of one subject deletes no row of another.
+    equal(viewerRows(other), ["page-10"]);
+    equal(openChat(other).present, []);
+    equal(viewerRows(other), []);
+  });
+
+  test("keepViewing lists a person whose row was deleted, and writes no row of another person", () => {
+    setUp();
+
+    const deal = subject();
+
+    writeViewer("page-11", deal, ADA.id, "1 hour");
+    writeViewer("page-12", deal, BEN.id, "60 seconds");
+    equal(presentIds(deal), [BEN.id]);
+
+    keepViewing(deal, "page-11");
+    equal(presentIds(deal), [BEN.id, ADA.id]);
+
+    // Ada is the current user. Ben's row keeps its time and its person.
+    keepViewing(deal, "page-12");
+    equal(viewerAges(deal), [["page-11", ADA.id, 0], ["page-12", BEN.id, 60]]);
+
+    keepViewing(deal, "");
+    equal(viewerRows(deal), ["page-11", "page-12"]);
   });
 
   test("clearViewers removes the rows of this machine, and deleteConversation the rows of its subject", () => {

@@ -113,17 +113,11 @@ import { Inbox } from "@elements/work-chat/pages/inbox/template";
 | `inbox` | `/inbox` | `subject: (kind: string, id: string) => string`, the page of a record |
 
 ```ts index.ts
-import { clearViewers } from "@elements/work-chat";
 import deal from "#app/pages/deal";
 import inbox from "#app/pages/inbox";
 
 app.route("/deals/:id", deal);
 app.route("/inbox", inbox);
-
-app.start(config);
-
-// Removes the "viewing now" rows this machine left when it last stopped.
-clearViewers();
 ```
 
 A badge with a live count goes on any page: a card of a board, a row, a menu
@@ -198,7 +192,7 @@ a UUID. An id of a person is a UUID.
 | `recordMessage({ subject, userId, body, createdAt? }): ChatMessage` | Stores a message as a person with no access check, for the app's own code, a job or a seed. Open pages of the subject receive it. |
 | `follow(subject, userId)`, `unfollow(subject, userId)` | Starts and ends a person's unread count on a subject. A person also follows a subject by writing in it or by being mentioned. |
 | `deleteConversation(subject)` | Deletes the subject's messages, mentions, followers and viewers. The app calls it when it deletes the record. |
-| `clearViewers()` | Deletes the "viewing now" rows of this app machine. The app calls it once after `app.start(config)`. |
+| `clearViewers()` | Deletes the "viewing now" rows this app machine wrote, for a script or a test. |
 
 `@elements/work-chat/models` exports the types and the functions that also
 run in the browser: `bodyParts`, `plainText`, `mentionToken`, `mentionedIds`,
@@ -229,7 +223,8 @@ and `templates/unread-badge` exports `<UnreadBadge unread subject? class? />`.
 - "Show earlier messages" reads the 50 before the oldest shown.
 - The head lists who has the conversation open now. A person leaves the
   list three seconds after their tab closes, about a minute after they go
-  to another page, and about two minutes after their connection is lost.
+  to another page, and about two minutes after their connection is lost or
+  their app machine stops.
 - "Ada is typing" shows while another person types.
 - Opening a conversation, or having its newest message in view, marks it
   read.

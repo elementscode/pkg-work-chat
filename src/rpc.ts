@@ -1,11 +1,14 @@
 import { authorize, currentUser, usersOf } from "./configure";
 import { checkedSubject } from "./messages";
 import { ChatUser, Subject, WorkChatAction, isId } from "./models";
-import { announceTyping } from "./presence";
+import { announceTyping, stay } from "./presence";
 import { recordRead } from "./unread";
 
 /* The most people one call names. */
 const USERS_A_CALL = 100;
+
+/* The most characters a listener id holds. Elements writes one in 22. */
+const LISTENER_ID_LIMIT = 64;
 
 /**
  * Marks a subject read for the current user. The chat calls it when the
@@ -29,6 +32,23 @@ export function sendTyping(subject: Subject): void {
   authorize(WorkChatAction.Post, checkedSubject(subject));
 
   announceTyping(checkedSubject(subject), currentUser());
+}
+
+/**
+ * Keeps the current user listed as viewing a subject. An open chat calls it
+ * every 30 seconds with the id of its listener, and the page's viewer row
+ * is written again.
+ *
+ * @rpc
+ */
+export function keepViewing(subject: Subject, listenerId: string): void {
+  authorize(WorkChatAction.Read, checkedSubject(subject));
+
+  if (typeof listenerId !== "string" || listenerId === "" || listenerId.length > LISTENER_ID_LIMIT) {
+    return;
+  }
+
+  stay(listenerId, checkedSubject(subject), currentUser());
 }
 
 /**

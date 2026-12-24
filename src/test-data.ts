@@ -103,6 +103,51 @@ export function counts(of: Subject, person: ChatUser): { unread: number; unreadM
   `.first() ?? null;
 }
 
+/** Writes a viewer row a page last wrote some time ago, such as "91 seconds". */
+export function writeViewer(listenerId: string, of: Subject, userId: string, ago: string): void {
+  db.query`
+    insert into workChat.viewers (
+      listenerId,
+      createdAt,
+      updatedAt,
+      subjectKind,
+      subjectId,
+      userId,
+      host
+    ) values (
+      ${listenerId},
+      now() - ${ago}::interval,
+      now() - ${ago}::interval,
+      ${of.kind},
+      ${of.id},
+      ${userId},
+      'stopped-machine'
+    )
+  `;
+}
+
+/** The listener ids of a subject's viewer rows, read from the table. */
+export function viewerRows(of: Subject): string[] {
+  return viewerAges(of).map((row) => row[0]);
+}
+
+/** Each viewer row of a subject: its listener id, its person and the seconds since its page wrote it. */
+export function viewerAges(of: Subject): [string, string, number][] {
+  return db.query<{ listenerId: string; userId: string; age: number }>`
+    select
+      listenerId,
+      userId,
+      extract(epoch from now() - updatedAt)::int as age
+    from workChat.viewers
+    where
+      subjectKind = ${of.kind}
+      and subjectId = ${of.id}
+    order by
+      length(listenerId),
+      listenerId
+  `.all().map((row) => [row.listenerId, row.userId, row.age]);
+}
+
 /** The stored message, read from the table. */
 export function stored(id: string): ChatMessage {
   return db.query<ChatMessage>`

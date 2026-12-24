@@ -4,8 +4,9 @@ import { test, assert, equal, db } from "@elements/app";
 import { configure } from "./configure";
 import { deleteConversation, recordMessage } from "./messages";
 import { ChatMessage, Subject, mentionToken } from "./models";
+import { join, leave, presentIds, stay } from "./presence";
 import { follow, recordRead } from "./unread";
-import { ADA, BEN, CAM, PEOPLE } from "./test-data";
+import { ADA, BEN, CAM, PEOPLE, viewerAges, writeViewer } from "./test-data";
 
 /*
  * Tests with real commits on separate database connections. This file's
@@ -27,6 +28,9 @@ const WRITERS = [ADA, BEN, CAM];
 
 /* How many messages each writer sends in a race. */
 const EACH = 12;
+
+/* How many viewer rows a stopped machine left in the race for them. */
+const STALE = 40;
 
 function purge(): void {
   deleteConversation(RACE);
@@ -319,6 +323,45 @@ test("concurrency", () => {
     const cam = held(RACE).find((each) => each.userId === CAM.id)!;
 
     equal(cam.unread, 0);
+
+    purge();
+  });
+
+  test("pages that read and write the viewers of one subject at once delete its old rows and never wait for each other", async () => {
+    setUp();
+
+    // Rows a stopped machine left, and one row of an open page.
+    for (let index = 0; index < STALE; index += 1) {
+      writeViewer(`stale-${index}`, RACE, WRITERS[index % WRITERS.length].id, "1 hour");
+    }
+
+    writeViewer("open-page", RACE, CAM.id, "60 seconds");
+
+    const racers: (() => unknown)[] = [];
+
+    // Each read and each write deletes the same old rows. A page also joins
+    // and leaves, and a page whose own row is old writes it again.
+    for (let index = 0; index < EACH; index += 1) {
+      racers.push(() => presentIds(RACE));
+      racers.push(() => stay(`stale-${index}`, RACE, WRITERS[index % WRITERS.length].id));
+      racers.push(() => join(`new-${index}`, RACE, ADA.id));
+      racers.push(() => leave(`stale-${STALE - 1 - index}`, RACE));
+    }
+
+    equal(errorsOf(await race(racers)), []);
+
+    // A race leaves an old row only when another connection held it, and
+    // the next read deletes it.
+    equal([...presentIds(RACE)].sort(), [ADA.id, BEN.id, CAM.id]);
+
+    const rows = viewerAges(RACE);
+
+    assert(rows.every((row) => row[2] <= 61), "no row older than the leave timeout is left");
+    assert(rows.some((row) => row[0] === "open-page"), "the row of the open page is kept");
+
+    for (let index = 0; index < EACH; index += 1) {
+      assert(rows.some((row) => row[0] === `new-${index}`), `the page new-${index} is listed`);
+    }
 
     purge();
   });
