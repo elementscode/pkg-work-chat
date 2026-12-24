@@ -104,6 +104,22 @@ function refusedCalls(deal: Subject): Record<string, () => unknown> {
   };
 }
 
+/* Nobody is refused with an AuthError, a 401, and a signed-in user with no
+   role with a ForbiddenError, a 403. */
+function refusesNobodyAndNoRole(deal: Subject): void {
+  me = undefined;
+
+  for (const call of Object.values(refusedCalls(deal))) {
+    refuses(call, AuthError);
+  }
+
+  me = { id: BEN.id, roles: [] };
+
+  for (const call of Object.values(refusedCalls(deal))) {
+    refuses(call, ForbiddenError);
+  }
+}
+
 test("readme", () => {
   test("the setup's hook refuses a visitor and a user with no role, and gives staff the conversations", () => {
     const deal = subject();
@@ -119,13 +135,7 @@ test("readme", () => {
     equal(view.insert({ body: "From Ben." }).userId, BEN.id);
     refuses(() => view.update({ ...adas, body: "", deletedAt: new Date() }), ForbiddenError);
 
-    for (const visitor of [undefined, { id: BEN.id, roles: [] }]) {
-      me = visitor;
-
-      for (const call of Object.values(refusedCalls(deal))) {
-        refuses(call, ForbiddenError);
-      }
-    }
+    refusesNobodyAndNoRole(deal);
   });
 
   test("the hook by record refuses a visitor and a person who is not a member, and gives a member the conversation", () => {
@@ -144,12 +154,6 @@ test("readme", () => {
     refuses(() => viewOf(deal).insert({ body: "Let me in." }), ForbiddenError);
     refuses(() => chatUsers(deal, [ADA.id]), ForbiddenError);
 
-    for (const visitor of [undefined, { id: BEN.id, roles: [] }]) {
-      me = visitor;
-
-      for (const call of Object.values(refusedCalls(deal))) {
-        refuses(call, ForbiddenError);
-      }
-    }
+    refusesNobodyAndNoRole(deal);
   });
 });

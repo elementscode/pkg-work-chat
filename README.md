@@ -63,8 +63,8 @@ workChat.configure({}, {
 ```
 
 The five hooks read the people and their roles from `@elements/auth`. Every
-function is for a signed-in user: with nobody signed in the package refuses
-with a `ForbiddenError` before it asks `authorize`. Each id is a UUID.
+function is for a signed-in user: with nobody signed in the package throws
+an `AuthError` before it asks `authorize`. Each id is a UUID.
 
 ### Routes
 
@@ -274,7 +274,7 @@ The package awaits each hook.
 | Hook | Type | What the app supplies |
 |---|---|---|
 | `authorize` | `(action: WorkChatAction, subject: Subject \| null) => boolean \| Promise<boolean>` | `true` to allow the action on the subject. Any other answer, and no hook, is a `ForbiddenError`. An error the hook throws is thrown on unchanged. It is asked only about a signed-in user. The subject is null for the inbox and for `watchUnread`, which then asks once for each subject it counts. |
-| `currentUserId` | `() => string \| null \| Promise<string \| null>` | The signed-in person's id. Null is nobody, and every function then throws a `ForbiddenError`. |
+| `currentUserId` | `() => string \| null \| Promise<string \| null>` | The signed-in person's id. Null is nobody, and every function then throws an `AuthError`. |
 | `users` | `(ids: string[]) => ChatUser[] \| Promise<ChatUser[]>` | `{ id, name, photo? }` for each id. `photo` is the address of a picture. A person left out is shown as "Someone". |
 | `mentionable` | `(subject: Subject) => ChatUser[] \| Promise<ChatUser[]>` | The people who can see the subject. A message can mention only them, and when a message is stored a follower who is not among them stops following the subject. |
 | `subjects` | `(subjects: Subject[]) => SubjectTitle[] \| Promise<SubjectTitle[]>` | `{ kind, id, title }` for each subject the current user may see. The inbox lists only those. |

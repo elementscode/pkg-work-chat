@@ -1,4 +1,4 @@
-import { ForbiddenError } from "@elements/app";
+import { AuthError, ForbiddenError } from "@elements/app";
 import { ChatUser, Mention, PostedMessage, Subject, SubjectTitle, WorkChatAction } from "./models";
 
 /** The package reads no value from the app's config.jsoc. */
@@ -17,7 +17,7 @@ export interface WorkChatHooks {
    * or no `authorize` passed. It may also throw to refuse, and that error is
    * thrown on unchanged. With nobody signed in, which is a `currentUserId`
    * that answers null or is not passed, the package refuses with a
-   * ForbiddenError and does not call it. The subject is null when the inbox is opened and
+   * AuthError and does not call it. The subject is null when the inbox is opened and
    * when a person's own unread rows are read, which name no one record.
    */
   authorize?: (action: WorkChatAction, subject: Subject | null) => boolean | Promise<boolean>;
@@ -89,14 +89,14 @@ export function authorize(action: WorkChatAction, subject: Subject | null = null
 
 /** @server */
 export async function authorizeAsync(action: WorkChatAction, subject: Subject | null = null): Promise<void> {
+  // Nobody is signed in. The package has no public action, so
+  // currentUserAsync refuses here, with the error of a missing sign-in, and
+  // the hook is never asked to decide for nobody.
+  await currentUserAsync();
+
   if (!hooks.authorize) {
     throw new ForbiddenError();
   }
-
-  // Nobody is signed in. The package has no public action, so
-  // currentUserAsync refuses here and the hook is never asked to decide for
-  // nobody.
-  await currentUserAsync();
 
   if ((await hooks.authorize(action, subject)) !== true) {
     throw new ForbiddenError();
@@ -134,7 +134,7 @@ export async function allowedAsync(action: WorkChatAction, subject: Subject | nu
 
 /**
  * The id of the current user from the app's hook. With no hook, or with
- * nobody signed in, it throws a ForbiddenError: nobody is no one who can
+ * nobody signed in, it throws an AuthError: nobody is no one who can
  * read or write a conversation.
  *
  * @server
@@ -149,7 +149,7 @@ export async function currentUserAsync(): Promise<string> {
   const id = hooks.currentUserId ? await hooks.currentUserId() : null;
 
   if (typeof id !== "string" || id === "") {
-    throw new ForbiddenError();
+    throw new AuthError();
   }
 
   return id.toLowerCase();

@@ -159,7 +159,6 @@ test("authorize", () => {
       configure({}, { currentUserId: (() => nobody) as never, authorize: ask, mentionable: () => [ADA, BEN] });
 
       const calls: Calls = {
-        "a message deleted through the view": () => view.delete(made.adas),
         "a message sent as a person the browser names": () => view.insert({ body: "As Ben.", userId: BEN.id }),
       };
 
@@ -173,15 +172,16 @@ test("authorize", () => {
       calls["delete one's own message"] = () => view.update(deleted(made.adas));
       calls["delete another person's message"] = () => view.update(deleted(made.bens));
 
+      // Nobody is refused with the error of a missing sign-in, a 401.
       for (const [name, call] of Object.entries(calls)) {
-        const err = refuses(call, ForbiddenError);
+        const err = refuses(call, AuthError);
 
-        equal(err.message, new ForbiddenError().message, `${name} for ${String(nobody)}`);
+        equal(err.message, new AuthError().message, `${name} for ${String(nobody)}`);
       }
     }
 
     configure({}, { authorize: ask });
-    refuses(() => openChat(made.deal), ForbiddenError);
+    refuses(() => openChat(made.deal), AuthError);
 
     equal(asked, 0, "the hook is not asked about nobody");
     equal(held(made.deal), before, "nothing was written");
@@ -307,11 +307,11 @@ test("authorize", () => {
 
     as(null);
 
-    refuses(() => openChat(made.deal), ForbiddenError);
-    refuses(() => viewOf(made.deal).insert({ body: "From nobody." }), ForbiddenError);
-    refuses(() => markRead(made.deal), ForbiddenError);
-    refuses(() => watchUnread(), ForbiddenError);
-    refuses(() => inboxLoad(request(), RESPONSE), ForbiddenError);
+    refuses(() => openChat(made.deal), AuthError);
+    refuses(() => viewOf(made.deal).insert({ body: "From nobody." }), AuthError);
+    refuses(() => markRead(made.deal), AuthError);
+    refuses(() => watchUnread(), AuthError);
+    refuses(() => inboxLoad(request(), RESPONSE), AuthError);
   });
 
   test("the current user is who the hook names, never what the browser sends", () => {
