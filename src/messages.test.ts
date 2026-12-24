@@ -124,7 +124,7 @@ test("messages", () => {
     const sent = view.insert({ body: "Ada wrote this." });
 
     as(BEN);
-    refuses(() => view.update({ ...sent, body: "Ben changed this." }), ForbiddenError);
+    refuses(() => view.update({ ...sent, body: "Ben changed this." }), NotFoundError);
     equal(stored(sent.id).body, "Ada wrote this.");
   });
 
@@ -214,7 +214,7 @@ test("messages", () => {
     const before = stored(bens.id);
     const view = viewOf(deal);
 
-    refuses(() => view.update({ ...bens, body: "Ada's words." }), ForbiddenError);
+    refuses(() => view.update({ ...bens, body: "Ada's words." }), NotFoundError);
     refuses(() => view.update({ ...bens, body: "", deletedAt: new Date() }), ForbiddenError);
     refuses(() => view.update({ ...bens, userId: ADA.id, body: "", deletedAt: new Date() }), ForbiddenError);
     refuses(() => view.delete(bens), ForbiddenError);

@@ -279,15 +279,16 @@ function postMessage(item: Partial<ChatMessage>, subject: Subject): ChatMessage 
   return storeMessage({ id: item.id, subject, userId, body }, people);
 }
 
-/* The stored message of a subject, locked until the transaction ends, or a
-   NotFoundError. A message of another subject is not found, so a page can
-   change only the messages of the subject it was opened on. */
-function lockedMessage(id: unknown, subject: Subject): ChatMessage {
+/* The stored message of a subject, locked until the transaction ends, or
+   null when the subject has no message with the id. A message of another
+   subject is not found, so a page can change only the messages of the
+   subject it was opened on. */
+function lockedMessage(id: unknown, subject: Subject): ChatMessage | null {
   if (!isId(id)) {
-    throw new NotFoundError();
+    return null;
   }
 
-  return db.query<ChatMessage>`
+  const message = db.query<ChatMessage>`
     select
       id,
       createdAt,
@@ -303,11 +304,16 @@ function lockedMessage(id: unknown, subject: Subject): ChatMessage {
       and subjectKind = ${subject.kind}
       and subjectId = ${subject.id}
     for update
-  `.firstOrThrow();
+  `.first();
+
+  return message ?? null;
 }
 
 /* Changes the text of the current user's own message, and its mentions
-   with it. The app's onMention hook hears of each person the new text adds. */
+   with it. The app's onMention hook hears of each person the new text adds.
+   Another person's message is answered as an id the subject has no message
+   for, with a NotFoundError, so the answer does not say whether the id
+   names a message. */
 function editMessage(item: ChatMessage, subject: Subject): ChatMessage {
   const userId = currentUser();
   const body = checkedBody(item.body);
@@ -318,7 +324,11 @@ function editMessage(item: ChatMessage, subject: Subject): ChatMessage {
 
     const stored = lockedMessage(item.id, subject);
 
-    if (stored.userId !== userId || stored.deletedAt !== null) {
+    if (stored === null || stored.userId !== userId) {
+      throw new NotFoundError();
+    }
+
+    if (stored.deletedAt !== null) {
       throw new ForbiddenError();
     }
 
@@ -366,7 +376,10 @@ function editMessage(item: ChatMessage, subject: Subject): ChatMessage {
 /* Deletes a message: its text and its mentions are removed and its row
    stays, marked deleted. A person deletes their own message, and another
    person's with the Moderate action. Deleting a deleted message changes
-   nothing. */
+   nothing. For an id the subject has no message for, a person without the
+   Moderate action is refused as for another person's message, so the
+   answer does not say whether the id names a message, and only a person
+   with it gets the NotFoundError. */
 function removeMessage(item: ChatMessage, subject: Subject): ChatMessage {
   const userId = currentUser();
 
@@ -374,6 +387,12 @@ function removeMessage(item: ChatMessage, subject: Subject): ChatMessage {
     lockSubject(subject);
 
     const stored = lockedMessage(item.id, subject);
+
+    if (stored === null) {
+      authorize(WorkChatAction.Moderate, subject);
+
+      throw new NotFoundError();
+    }
 
     if (stored.userId !== userId) {
       authorize(WorkChatAction.Moderate, subject);

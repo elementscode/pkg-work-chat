@@ -1,4 +1,4 @@
-import { AuthError, ForbiddenError, test, assert, equal, db } from "@elements/app";
+import { AuthError, ForbiddenError, NotFoundError, test, assert, equal, throws, db } from "@elements/app";
 import { readFileSync, readdirSync } from "#fs";
 import { openChat } from "./chat";
 import { configure } from "./configure";
@@ -329,11 +329,85 @@ test("authorize", () => {
     const made = rows();
     const view = viewOf(made.deal);
 
-    refuses(() => view.update({ ...made.bens, body: "Ada's words." }), ForbiddenError);
+    refuses(() => view.update({ ...made.bens, body: "Ada's words." }), NotFoundError);
     equal(stored(made.bens.id).body, "Ben wrote this.");
 
     view.update(deleted(made.bens));
     assert(stored(made.bens.id).deletedAt !== null, "the message is deleted");
+  });
+
+  test("a refused person gets one answer for an id that names a message and an id that names none", () => {
+    setUp();
+
+    // Only the live messages' update takes the id of a row. No @rpc
+    // function and no page does, so one added later is looked at here.
+    equal(browserReachable(), ["chatUsers", "inbox load", "keepViewing", "markRead", "sendTyping"]);
+
+    const made = rows();
+    const elsewhere = recordMessage({ subject: subject(), userId: BEN.id, body: "On another deal." });
+    const view = viewOf(made.deal);
+    const missing = crypto.randomUUID();
+
+    /* Each write of the update handler: the action a hook refuses, or null
+       where the package's own rule decides, the id of a stored message the
+       person is refused, the call, and the error a person the hook allows
+       everything gets for an id the subject has no message for. */
+    const named: { name: string; refused: WorkChatAction | null; stored: string; call: (id: string) => unknown }[] = [
+      {
+        name: "edit, refused Post",
+        refused: WorkChatAction.Post,
+        stored: made.adas.id,
+        call: (id) => view.update({ ...made.adas, id, body: "Changed." }),
+      },
+      {
+        name: "delete, refused Post",
+        refused: WorkChatAction.Post,
+        stored: made.adas.id,
+        call: (id) => view.update({ ...deleted(made.adas), id }),
+      },
+      {
+        name: "delete another person's message, refused Moderate",
+        refused: WorkChatAction.Moderate,
+        stored: made.bens.id,
+        call: (id) => view.update({ ...deleted(made.bens), id }),
+      },
+      {
+        name: "edit another person's message",
+        refused: null,
+        stored: made.bens.id,
+        call: (id) => view.update({ ...made.bens, id, body: "Ada's words." }),
+      },
+    ];
+
+    /* What an answer tells a caller: the error's class, status and text. */
+    const answer = (call: () => unknown): unknown[] => {
+      const err = throws(call) as (Error & { status?: number }) | null;
+
+      return [err?.constructor.name, err?.status, err?.message];
+    };
+
+    const before = held(made.deal);
+
+    for (const each of named) {
+      allowOnly(ACTIONS.filter((action) => action !== each.refused));
+
+      const stored = answer(() => each.call(each.stored));
+
+      equal(stored[0], each.refused === null ? "NotFoundError" : "ForbiddenError", `${each.name}, an id that names a message`);
+      equal(answer(() => each.call(missing)), stored, `${each.name}, an id that names none`);
+      equal(answer(() => each.call(elsewhere.id)), stored, `${each.name}, a message of another subject`);
+      equal(answer(() => each.call("not an id")), stored, `${each.name}, a text that is no id`);
+    }
+
+    equal(held(made.deal), before, "nothing was written");
+
+    // A person the hook allows everything is told the id names no message.
+    setUp();
+
+    for (const each of named) {
+      refuses(() => each.call(missing), NotFoundError);
+      refuses(() => each.call(elsewhere.id), NotFoundError);
+    }
   });
 
   test("the inbox lists only the subjects the app's hook names", () => {
