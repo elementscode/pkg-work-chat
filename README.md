@@ -1,3 +1,5 @@
+![A deal page: the deal's stage, amount and details, and on the right the sales team's conversation about the deal, with mentions.](.github/work-chat.png)
+
 # @elements/work-chat
 
 A live conversation on any record of an app: a deal, an invoice, a task, a
@@ -7,7 +9,13 @@ page. A message one person sends appears at once for everyone who has that
 record open. The package also gives each person their unread counts and an
 inbox of the conversations they have not read.
 
-Its page: https://elements.dev/packages/@elements/work-chat
+Install [Elements](https://elements.dev), then add this package to your app:
+
+```bash Terminal
+elements install @elements/work-chat
+```
+
+Or tell your agent to add `@elements/work-chat` to your app.
 
 Every conversation is about a record, and a message is text with mentions.
 The app's `onMention` hook tells a mentioned person, for example with an
